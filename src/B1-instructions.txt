@@ -1,0 +1,17 @@
+INSTRUCTIONS FOR BOLT (round B, file 1 of 5)
+I attached 5 text files: B1 to B5. B1 is only these instructions. B2 to B5 each hold complete source files marked like:
+=== FILE: path ===  ...code...  === END OF FILE: path ===
+(Round A must already be done: public/office3d.html exists.)
+
+Do this exactly:
+1. Create or REPLACE these files with EXACTLY the code between the markers (do not include the marker lines):
+   - src/data/dinig.ts  (B2)
+   - src/components/OfficeCards.tsx  (B3)
+   - src/components/OfficeFrame.tsx  (B4)
+   - src/App.tsx  (B5)  It REPLACES the current src/App.tsx.
+2. Do NOT change src/components/DashA.tsx or src/components/DashB.tsx. They stay exactly as they are.
+3. src/components/Office3D.tsx and src/office3d/engine.ts are no longer used. Leave them in place and do not import them. Do not add react-three-fiber. The 3D office now runs inside an iframe that loads /office3d.html.
+4. Do not edit, reformat, fix, shorten or "improve" any code. Copy it exactly.
+5. Packages used: react, lucide-react and Tailwind CSS. Install lucide-react or Tailwind only if missing. Nothing else is needed.
+6. Make sure the page has no margin or padding around the app, and that html, body and #root have height 100% (the app uses h-screen). Do not change anything else in index.css.
+7. Run the app. The 3D office should fill the center of the Virtual Office tab with 10 coordinators walking around. If there is any error, tell me the exact error text instead of rewriting files.

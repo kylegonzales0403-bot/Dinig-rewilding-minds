@@ -1,0 +1,52 @@
+SMALL EDITS TO 3 EXISTING FILES (file 5 of 5)
+For each edit: find the exact text (FIND) and replace it with REPLACE. Change nothing else.
+
+##### src/App.tsx
+1. FIND:    import HomeDashboard from './components/HomeDashboard';
+   REPLACE: import RoleDashboard from './components/RoleDashboard';
+            import ReportsHub from './components/ReportsHub';
+            import Sidebar from './components/Sidebar';
+            import { FileBarChart } from 'lucide-react';
+   (keep the next line, import type { Go } from './components/HomeDashboard';)
+2. FIND:    | 'Suggestion Inbox';      REPLACE: | 'Suggestion Inbox' | 'Reports';
+3. FIND:    ['Suggestion Inbox']];     REPLACE: ['Suggestion Inbox', 'Reports']];
+4. FIND:    WorkHub: <Briefcase size={22} />,
+   REPLACE: WorkHub: <Briefcase size={22} />,
+            Reports: <FileBarChart size={22} />,
+5. FIND:    <div className="flex h-screen flex-col bg-[#F6F3F4] font-sans text-neutral-900">
+   REPLACE: <div className="flex h-screen flex-col bg-[#F6F3F4] font-sans text-neutral-900 md:pl-[4.75rem]">
+6. FIND the whole line:  <Dock groups={DOCK_GROUPS.map((g) => g.map((t): DockItem => ({ id: t, label: t, icon: TAB_ICON[t] })))} active={tab} onPick={(id) => setTab(id as Tab)} />
+   REPLACE: {(() => { const navGroups = DOCK_GROUPS.map((g) => g.map((t): DockItem => ({ id: t, label: t, icon: TAB_ICON[t] }))); return (<><Sidebar groups={navGroups} active={tab} onPick={(id) => setTab(id as Tab)} /><div className="md:hidden"><Dock groups={navGroups} active={tab} onPick={(id) => setTab(id as Tab)} /></div></>); })()}
+7. FIND:    p-3 pb-28 md:p-6 md:pb-28      REPLACE: p-3 pb-28 md:p-6
+8. FIND:    <Launcher name={signedIn} roleLabel={ROLE_LABEL[role]} tiles
+   REPLACE: <Launcher name={signedIn} roleLabel={ROLE_LABEL[role]} role={role} tiles
+9. FIND the whole line starting with  {tab === 'Dashboard' && <HomeDashboard
+   REPLACE: {tab === 'Dashboard' && <RoleDashboard name={signedIn} role={role} onGo={goTo} />}
+10. FIND:   {tab === 'Suggestion Inbox' && <SuggestionInbox myName={signedIn} />}
+    REPLACE: the same line, then a new line below it:
+             {tab === 'Reports' && <ReportsHub role={role} name={signedIn} />}
+
+##### src/components/ConnectHub.tsx
+1. FIND:    import { BuddyCheckins, InterestGroups } from '@/components/CommunityHub';
+   REPLACE: that line, then two new lines below it:
+            import LakadSchedule from '@/components/LakadSchedule';
+            import WeeklyGoals from '@/components/WeeklyGoals';
+2. FIND:    {sub === 'Lakad-Usap' && <LakadUsap role={role} me={myName} />}
+   REPLACE: {sub === 'Lakad-Usap' && <><LakadSchedule role={role} me={myName} /><LakadUsap role={role} me={myName} /></>}
+3. FIND:    {sub === 'Plan & Done' && <PlanDone role={role} me={myName} />}
+   REPLACE: {sub === 'Plan & Done' && <><WeeklyGoals role={role} me={myName} /><PlanDone role={role} me={myName} /></>}
+
+##### src/components/SuggestionViews.tsx
+1. Add as the first import line:  import FeedbackTracker from '@/components/FeedbackTracker';
+2. Rename the default status from Open to Pending everywhere in this file:
+   STATUS_COLOR key  Open: '#F59E0B'  ->  Pending: '#F59E0B'
+   STATUSES = ['Open', 'In review', 'Resolved']  ->  ['Pending', 'In review', 'Resolved']
+   STATUS_COLOR.Open -> STATUS_COLOR.Pending
+   every  d.status || 'Open'  ->  !d.status || d.status === 'Open' ? 'Pending' : d.status
+   every  r.status || 'Open'  ->  !r.status || r.status === 'Open' ? 'Pending' : r.status
+   the local new item  status: 'Open'  ->  status: 'Pending'
+   r.status || x.status  ->  r.status === 'Open' ? 'Pending' : r.status || x.status
+3. Inside export function SuggestionInbox only, FIND:
+   <p className="mt-1.5 break-words text-sm text-neutral-800">{s.content}</p>
+   REPLACE: that line, then a new line below it:
+   <FeedbackTracker item={s} replies={replies} />

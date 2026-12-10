@@ -1,0 +1,169 @@
+FILE 2 of 5
+
+=== FILE: src/data/dinig.ts ===
+import { useEffect, useState } from 'react';
+import type { OfficeAgent } from '../components/Office3D';
+
+export type Role = 'Coordinator' | 'Manager' | 'Management';
+export type Coord = OfficeAgent & { team: string; teamColor: string };
+export type Scroll = { id: number; type: string; text: string; stage: number; anon: boolean; rating?: number };
+export type Idea = { id: number; t: string; votes: number; mine?: boolean; status: 'Proposed' | 'Approved' | 'Scheduled' | 'Done' };
+export type Kudo = { id: number; to: string; n: number; msg: string };
+export type Room = { id: string; name: string; title: string; emoji: string; step: string; roles: Role[] };
+
+const T = ['Reading feedback', 'Answering clarifications', 'Planning a virtual activity'];
+const mk = (id: string, name: string, emoji: string, color: string, home: OfficeAgent['home'], team: string, teamColor: string): Coord => ({
+  id, name, role: 'HR Coordinator', emoji, color, home, tasks: T, output: ['Feedback acknowledged', 'Pulse survey sent'], team, teamColor,
+});
+export const COORDS: Coord[] = [
+  mk('mika', 'Mika', '👩‍💻', '#E8503A', 'meeting', 'Onboarding', '#3F8F73'),
+  mk('aly', 'Aly', '🧑‍🎨', '#7B93D9', 'left', 'Culture', '#E8503A'),
+  mk('jon', 'Jon', '🧑‍💼', '#F2A93B', 'center', 'Payroll Support', '#7B93D9'),
+  mk('trixie', 'Trixie', '👩‍🔧', '#EC4899', 'right', 'Recruitment', '#F2A93B'),
+  mk('paolo', 'Paolo', '🧑‍🏫', '#10B981', 'right2', 'Onboarding', '#3F8F73'),
+  mk('bea', 'Bea', '👩‍🎤', '#8B5CF6', 'meeting', 'Culture', '#E8503A'),
+  mk('migs', 'Migs', '🧑‍🚀', '#14B8A6', 'left', 'Payroll Support', '#7B93D9'),
+  mk('lea', 'Lea', '👩‍🏫', '#F59E0B', 'center', 'Recruitment', '#F2A93B'),
+  mk('rico', 'Rico', '🧑‍🔬', '#3B82F6', 'right', 'Onboarding', '#3F8F73'),
+  mk('jhen', 'Jhen', '👩‍💼', '#EF4444', 'right2', 'Culture', '#E8503A'),
+];
+
+const ALL: Role[] = ['Coordinator', 'Manager', 'Management'];
+const MG: Role[] = ['Manager', 'Management'];
+export const ROOMS: Room[] = [
+  { id: 'central', name: 'Central Open Space', title: 'My HR Coordinator Dashboard', emoji: '🏢', step: 'TINIG', roles: ALL },
+  { id: 'announce', name: 'Announcement Studio', title: 'Communication Effectiveness', emoji: '📢', step: 'DINIG', roles: MG },
+  { id: 'desk', name: 'Dinig Desk', title: 'Feedback-to-Action', emoji: '🛎️', step: 'TUGON', roles: ALL },
+  { id: 'pulse', name: 'Pulse Lab', title: 'Remote Engagement', emoji: '💓', step: 'UNLAD', roles: MG },
+  { id: 'plan', name: 'Planning Room', title: 'Engagement Program Planner', emoji: '🗓️', step: 'BUKLOD', roles: ALL },
+  { id: 'impact', name: 'Impact Lab', title: 'Engagement Impact', emoji: '📈', step: 'SURI', roles: MG },
+  { id: 'lounge', name: 'Kapihan Lounge', title: 'Remote Social Connection Hub', emoji: '☕', step: 'BUKLOD', roles: ALL },
+  { id: 'wall', name: 'Wall of Voices', title: 'Employee Voice Impact Board', emoji: '🗣️', step: 'UNLAD', roles: ALL },
+];
+
+export const CYCLE = [
+  { k: 'TINIG', en: 'Express', d: 'Employees communicate ideas, concerns, interests and experiences.', room: 'desk' },
+  { k: 'DINIG', en: 'Listen', d: 'HR gathers, acknowledges and evaluates employee responses.', room: 'announce' },
+  { k: 'TUGON', en: 'Respond', d: 'HR provides feedback, clarification and proposed solutions.', room: 'desk' },
+  { k: 'BUKLOD', en: 'Engage', d: 'HR develops activities and initiatives based on employee needs.', room: 'plan' },
+  { k: 'SURI', en: 'Evaluate', d: 'Employees evaluate the effectiveness of HR initiatives.', room: 'impact' },
+  { k: 'UNLAD', en: 'Improve', d: 'HR uses results to improve future programs and communication.', room: 'pulse' },
+];
+
+export const STAGES = ['Submitted', 'Acknowledged', 'Response sent', 'In progress', 'Evaluated', 'Resolved'];
+export const SCROLLS0: Scroll[] = [
+  { id: 1, type: 'Suggestion', text: 'Lack of virtual employee activities', stage: 3, anon: false },
+  { id: 2, type: 'Concern', text: 'Unclear schedule change notice', stage: 1, anon: true },
+  { id: 3, type: 'Appreciation', text: 'Thank you for the clear leave guide', stage: 5, anon: false },
+];
+export const IDEAS0: Idea[] = [
+  { id: 1, t: 'Virtual Kape Break', votes: 14, status: 'Approved' },
+  { id: 2, t: 'Paint-and-Sip', votes: 9, status: 'Proposed' },
+  { id: 3, t: 'Tagalog Trivia Night', votes: 12, status: 'Proposed' },
+  { id: 4, t: 'Wellness Wednesday', votes: 7, status: 'Proposed' },
+];
+export const KUDOS0: Kudo[] = [{ id: 1, to: 'Aly', n: 20, msg: 'Salamat sa mabilis na sagot sa clarification!' }];
+
+export function useLocal<T>(key: string, init: T): [T, (v: T | ((p: T) => T)) => void] {
+  const [v, setV] = useState<T>(() => {
+    try { const s = localStorage.getItem(key); return s ? (JSON.parse(s) as T) : init; } catch { return init; }
+  });
+  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage unavailable */ } }, [key, v]);
+  return [v, setV];
+}
+
+=== END OF FILE: src/data/dinig.ts ===
+
+=== FILE: src/components/OfficeCards.tsx ===
+import { useState } from 'react';
+import type { ReactNode } from 'react';
+import { X, MapPin, MessageCircle, Gift, User } from 'lucide-react';
+import type { Coord } from '../data/dinig';
+
+export const Sample = () => <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 align-middle text-[10px] font-semibold text-amber-700">Sample data</span>;
+export const Foot = () => <p className="mt-4 text-[11px] text-slate-400">Conceptual dashboard using sample data.</p>;
+export const Head = ({ t, s }: { t: string; s: string }) => (
+  <div className="mb-4"><h2 className="text-xl font-extrabold text-slate-900">{t}<Sample /></h2><p className="text-sm text-slate-500">{s}</p></div>
+);
+export const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
+  <div className={`rounded-2xl border border-slate-200 bg-white p-4 ${className}`}>{children}</div>
+);
+export const H = ({ children }: { children: ReactNode }) => <h3 className="mb-2 text-sm font-bold text-slate-800">{children}</h3>;
+const TONE = { g: '#3F8F73', a: '#D6A25F', b: '#7B9CF2' };
+export type Tone = keyof typeof TONE;
+export const Stat = ({ v, l, tone = 'g' }: { v: ReactNode; l: string; tone?: Tone }) => (
+  <Card><div className="text-2xl font-extrabold" style={{ color: TONE[tone] }}>{v}</div><div className="text-xs text-slate-500">{l}</div></Card>
+);
+export const Bar = ({ l, v, tone = 'b' }: { l: string; v: number; tone?: Tone }) => (
+  <div className="mb-2">
+    <div className="mb-1 flex justify-between text-xs text-slate-600"><span>{l}</span><b>{v}%</b></div>
+    <div className="h-2.5 rounded-full bg-slate-100"><div className="h-2.5 rounded-full" style={{ width: `${v}%`, background: TONE[tone] }} /></div>
+  </div>
+);
+export const Chip = ({ children, tone = 'b' }: { children: ReactNode; tone?: Tone }) => (
+  <span className="inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white" style={{ background: TONE[tone] }}>{children}</span>
+);
+export const Gauge = ({ v }: { v: number }) => {
+  const r = 52, c = 2 * Math.PI * r;
+  return (
+    <svg viewBox="0 0 128 128" className="h-32 w-32" role="img" aria-label={`Index ${v} of 100`}>
+      <circle cx="64" cy="64" r={r} fill="none" stroke="#E2E8F0" strokeWidth="12" />
+      <circle cx="64" cy="64" r={r} fill="none" stroke="#3F8F73" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${(c * v) / 100} ${c}`} transform="rotate(-90 64 64)" />
+      <text x="64" y="72" textAnchor="middle" className="fill-slate-800 text-3xl font-extrabold">{v}</text>
+    </svg>
+  );
+};
+export const Btn = ({ children, onClick, disabled, className = '' }: { children: ReactNode; onClick?: () => void; disabled?: boolean; className?: string }) => (
+  <button onClick={onClick} disabled={disabled} className={`rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-40 ${className}`}>{children}</button>
+);
+
+export function ProfileCard({ c, status, task, onClose, onKudos, onToast }: {
+  c: Coord; status: string; task: string; onClose: () => void; onKudos: () => void; onToast: (m: string) => void;
+}) {
+  const [more, setMore] = useState(false);
+  const b = 'flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200';
+  return (
+    <div className="w-64 rounded-2xl bg-white p-4 shadow-xl">
+      <div className="flex items-start gap-3">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full text-2xl" style={{ background: c.color + '33' }}>{c.emoji}</div>
+        <div className="min-w-0 flex-1">
+          <div className="font-bold text-slate-900">{c.name}</div>
+          <div className="text-xs text-slate-500">{c.role}</div>
+          <span className="mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ background: c.teamColor }}>{c.team}</span>
+        </div>
+        <button onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">{status}: {task}</p>
+      {more && <p className="mt-2 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Remote HR coordinator on the {c.team} team, Rewilding Minds. Loves kape and clear communication.</p>}
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button className={b} onClick={() => setMore(!more)}><User size={13} />Profile</button>
+        <button className={b} onClick={() => onToast(`Walking over to ${c.name}…`)}><MapPin size={13} />Go to</button>
+        <button className={b} onClick={() => onToast(`Chat with ${c.name} opened (simulated)`)}><MessageCircle size={13} />Chat</button>
+        <button className={b + ' !bg-amber-300 !text-amber-950 hover:!bg-amber-400'} onClick={onKudos}><Gift size={13} />Send Kudos</button>
+      </div>
+    </div>
+  );
+}
+
+export function KudosCard({ name, beans, onSend, onClose }: { name: string; beans: number; onSend: (n: number, msg: string) => void; onClose: () => void }) {
+  const [n, setN] = useState(0);
+  const [msg, setMsg] = useState('');
+  return (
+    <div className="w-64 rounded-2xl bg-emerald-100 p-4 shadow-xl">
+      <div className="flex items-start justify-between">
+        <div className="font-bold text-emerald-950">Send kudos to {name}</div>
+        <button onClick={onClose} aria-label="Close"><X size={16} /></button>
+      </div>
+      <p className="mt-1 text-xs text-emerald-900">You have {beans} kape beans left to give</p>
+      <div className="my-2 flex items-center justify-center gap-3">
+        <button className="h-8 w-8 rounded-full bg-white font-bold" onClick={() => setN(Math.max(0, n - 10))} aria-label="Less">−</button>
+        <span className="w-10 text-center text-lg font-extrabold">{n}</span>
+        <button className="h-8 w-8 rounded-full bg-white font-bold" onClick={() => setN(Math.min(beans, n + 10))} aria-label="More">+</button>
+      </div>
+      <textarea value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Say thanks…" className="h-16 w-full rounded-lg border border-emerald-200 p-2 text-xs" />
+      <Btn className="mt-2 w-full" disabled={n === 0 || n > beans} onClick={() => onSend(n, msg.trim() || 'Salamat!')}>Send kudos</Btn>
+    </div>
+  );
+}
+
+=== END OF FILE: src/components/OfficeCards.tsx ===

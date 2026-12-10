@@ -1,0 +1,302 @@
+=== PART 1 of 4 of public/office3d.html (do not copy this line) ===
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DINIG Office</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden}
+body{font-family:Inter,system-ui,sans-serif;background:linear-gradient(180deg,#a85a3c 0%,#b8603f 30%,#bf5f6e 62%,#b8003f 85%,#5e0020 100%);touch-action:none}
+#canvas-container{position:fixed;inset:0}
+#loading{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#5e0020;color:#fff;z-index:50;transition:opacity .5s}
+#loading.hidden{opacity:0;pointer-events:none}
+.spinner{width:34px;height:34px;border:4px solid rgba(255,255,255,.25);border-top-color:#F2A93B;border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.loading-text{font-size:12px;letter-spacing:.3em;text-transform:uppercase}
+</style></head><body>
+<div id="loading"><div class="spinner"></div><div class="loading-text">Assembling office</div></div>
+<div id="canvas-container"></div>
+<div style="display:none">
+<div id="userBar"></div><div id="meetingSub"></div><div id="statusFooter"></div>
+<button id="zoomIn"></button><button id="zoomOut"></button><button id="rotateBtn"></button><button id="labelsBtn"></button>
+<div id="detail-panel"></div><button id="detailClose"></button>
+<div id="detailAvatar"></div><div id="detailName"></div><div id="detailRole"></div><div id="detailStatus"></div>
+<span id="detailStatusDot"></span><span id="detailStatusText"></span>
+<span id="statTasks"></span><span id="statActive"></span><span id="statHours"></span>
+<div id="detailTasks"></div><div id="detailOutput"></div><div id="toast"></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+window.__HERMES_AGENTS__ = [
+  { id:'mika',   name:'Mika',   color:'#E8503A', role:'HR Coordinator', emoji:'👩‍💻', home:'meeting', tasks:['Reading feedback','Answering clarifications','Planning a virtual activity'], output:['Feedback acknowledged','Pulse survey sent'] },
+  { id:'aly',    name:'Aly',    color:'#7B93D9', role:'HR Coordinator', emoji:'🧑‍🎨', home:'left',    tasks:['Reading feedback','Answering clarifications','Planning a virtual activity'], output:['Feedback acknowledged','Pulse survey sent'] },
+  { id:'jon',    name:'Jon',    color:'#F2A93B', role:'HR Coordinator', emoji:'🧑‍💼', home:'center',  tasks:['Reading feedback','Answering clarifications','Planning a virtual activity'], output:['Feedback acknowledged','Pulse survey sent'] },
+  { id:'trixie', name:'Trixie', color:'#EC4899', role:'HR Coordinator', emoji:'👩‍🔧', home:'right',   tasks:['Reading feedback','Answering clarifications','Planning a virtual activity'], output:['Feedback acknowledged','Pulse survey sent'] },
+  { id:'paolo',  name:'Paolo',  color:'#10B981', role:'HR Coordinator', emoji:'🧑‍🏫', home:'right2',  tasks:['Reading feedback','Answering clarifications','Planning a virtual activity'], output:['Feedback acknowledged','Pulse survey sent'] },
+  { id:'bea',    name:'Bea',    color:'#8B5CF6', role:'HR Coordinator', emoji:'👩‍🎤', home:'meeting', tasks:['Reading feedback','Answering clarifications','Planning a virtual activity'], output:['Feedback acknowledged','Pulse survey sent'] },
+  { id:'migs',   name:'Migs',   color:'#14B8A6', role:'HR Coordinator', emoji:'🧑‍🚀', home:'left',    tasks:['Reading feedback','Answering clarifications','Planning a virtual activity'], output:['Feedback acknowledged','Pulse survey sent'] },
+  { id:'lea',    name:'Lea',    color:'#F59E0B', role:'HR Coordinator', emoji:'👩‍🏫', home:'center',  tasks:['Reading feedback','Answering clarifications','Planning a virtual activity'], output:['Feedback acknowledged','Pulse survey sent'] },
+  { id:'rico',   name:'Rico',   color:'#3B82F6', role:'HR Coordinator', emoji:'🧑‍🔬', home:'right',   tasks:['Reading feedback','Answering clarifications','Planning a virtual activity'], output:['Feedback acknowledged','Pulse survey sent'] },
+  { id:'jhen',   name:'Jhen',   color:'#EF4444', role:'HR Coordinator', emoji:'👩‍💼', home:'right2',  tasks:['Reading feedback','Answering clarifications','Planning a virtual activity'], output:['Feedback acknowledged','Pulse survey sent'] }
+];
+</script>
+<script>
+const AGENTS = (window.__HERMES_AGENTS__ && window.__HERMES_AGENTS__.length)
+  ? window.__HERMES_AGENTS__
+  : [
+  { id: 'orchestrator', name: 'Orchestrator', color: '#8B5CF6', role: 'Supervisor', emoji: '🧠', home: 'meeting', tasks: ['Reviewing pipeline', 'Coordinating agents', 'Approving handoffs'], output: ['Daily brief issued', 'Pipeline updated'] },
+  { id: 'analyst', name: 'Analyst', color: '#3B82F6', role: 'Research', emoji: '📊', home: 'left', tasks: ['Market research', 'Data synthesis', 'Trend analysis'], output: ['Competitor report', 'Keyword research'] },
+  { id: 'writer', name: 'Writer', color: '#EC4899', role: 'Content', emoji: '✍️', home: 'center', tasks: ['Drafting article', 'Editing copy', 'SEO optimization'], output: ['Blog post v2', 'Thread draft'] },
+  { id: 'marketer', name: 'Marketer', color: '#F59E0B', role: 'Growth', emoji: '📢', home: 'right', tasks: ['Campaign planning', 'Audience targeting', 'Post scheduling'], output: ['Launch plan', 'Campaign brief'] },
+  { id: 'coder', name: 'Coder', color: '#10B981', role: 'Dev', emoji: '💻', home: 'right2', tasks: ['Feature build', 'Code review', 'Deploy checks'], output: ['API endpoint', 'Bug fix merged'] }
+];
+const STATUS_LABELS = {
+  working: 'working',
+  idle: 'idle',
+  meeting: 'meeting',
+  away: 'away',
+  walking: 'walking'
+};
+function esc(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+const agentStates = {};
+const agentStats = {};
+const recentChats = [];
+function resetAgentStates(agentList) {
+  agentList.forEach(a => {
+    if (!agentStates[a.id]) {
+      agentStates[a.id] = { status: a.status || 'idle', task: a.task || 'Idle', targetX: 0, targetZ: 0, currentX: 0, currentZ: 0 };
+    }
+    agentStates[a.id].status = a.status || agentStates[a.id].status;
+    agentStates[a.id].task = a.task || agentStates[a.id].task;
+    if (a.stats) agentStats[a.id] = a.stats;
+  });
+}
+AGENTS.forEach(a => {
+  agentStates[a.id] = { status: a.status || 'idle', task: a.task || 'Idle', targetX: 0, targetZ: 0, currentX: 0, currentZ: 0 };
+  agentStats[a.id] = a.stats || { tasksDone: Math.floor(Math.random() * 30) + 8, active: Math.floor(Math.random() * 5) + 1, hours: (Math.random() * 6 + 1).toFixed(1) };
+});
+const ROOM_WIDTH = 38;
+const ROOM_DEPTH = 26;
+const WALL_HEIGHT = 3.2;
+let scene, camera, renderer, raycaster, mouse;
+let agents = [], labels = [], clickableObjects = [], bubbles = [], particles = [];
+let zoom = 1, autoRotate = false, labelsVisible = true;
+let currentRotation = -Math.PI / 4, targetRotation = -Math.PI / 4;
+let clock, selectedAgent = null;
+let lastMeetingUpdate = 0;
+let liveConfig = { mode: 'demo', enable_sse: true };
+function applyLiveAgents(newAgents) {
+  newAgents.forEach(na => {
+    const existing = AGENTS.find(a => a.id === na.id);
+    if (existing) {
+      Object.assign(existing, na);
+    } else {
+      AGENTS.push(na);
+    }
+    const state = agentStates[na.id];
+    if (state) {
+      state.status = na.status || state.status;
+      state.task = na.task || state.task;
+    } else {
+      agentStates[na.id] = { status: na.status || 'idle', task: na.task || 'Idle', targetX: 0, targetZ: 0, currentX: 0, currentZ: 0 };
+    }
+    if (na.stats) agentStats[na.id] = na.stats;
+  });
+  createAgents();
+  setupUI();
+  updateStatusBar();
+  if (selectedAgent) selectAgent(selectedAgent.id);
+  showToast('Live agents synced');
+}
+async function fetchAgents() {
+  try {
+    const res = await fetch('/api/agents', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data) && data.length) applyLiveAgents(data);
+  } catch (e) { console.log('Agent fetch failed:', e); }
+}
+async function fetchConfig() {
+  try {
+    const res = await fetch('/api/config', { cache: 'no-store' });
+    if (res.ok) liveConfig = await res.json();
+  } catch (e) {}
+}
+function startLiveUpdates() {
+  fetchConfig();
+  fetchAgents();
+  setInterval(fetchAgents, 5000);
+  if (liveConfig.enable_sse) {
+    const es = new EventSource('/events');
+    es.onmessage = ev => {
+      try {
+        const data = JSON.parse(ev.data);
+        if (data.agents) applyLiveAgents(data.agents);
+      } catch (e) {}
+    };
+    es.onerror = () => { /* falls back to polling */ };
+  }
+}
+function hideLoading() {
+  const loading = document.getElementById('loading');
+  if (loading) loading.classList.add('hidden');
+}
+function init() {
+  try {
+    clock = new THREE.Clock();
+    raycaster = new THREE.Raycaster();
+    mouse = new THREE.Vector2();
+    scene = new THREE.Scene();
+    scene.background = null;
+    camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 1000);
+    updateCamera();
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.getElementById('canvas-container').appendChild(renderer.domElement);
+    setupLighting();
+    createRoom();
+    createFurniture();
+    createAgents();
+    setupUI();
+    updateStatusBar();
+    document.getElementById('zoomIn').addEventListener('click', () => { zoom = Math.max(0.5, zoom - 0.12); updateCamera(); });
+    document.getElementById('zoomOut').addEventListener('click', () => { zoom = Math.min(2.2, zoom + 0.12); updateCamera(); });
+    document.getElementById('rotateBtn').addEventListener('click', () => {
+      autoRotate = !autoRotate;
+      document.getElementById('rotateBtn').classList.toggle('active', autoRotate);
+    });
+    document.getElementById('labelsBtn').addEventListener('click', () => {
+      labelsVisible = !labelsVisible;
+      document.getElementById('labelsBtn').classList.toggle('active', labelsVisible);
+      labels.forEach(l => l.visible = labelsVisible);
+    });
+    document.getElementById('detailClose').addEventListener('click', closeDetail);
+    document.getElementById('userBar').addEventListener('click', (e) => {
+      const avatar = e.target.closest('.user-avatar');
+      if (avatar) selectAgent(avatar.dataset.agent);
+    });
+    document.getElementById('canvas-container').addEventListener('click', onCanvasClick);
+    document.getElementById('canvas-container').addEventListener('mousemove', onMouseMove);
+    document.querySelectorAll('.sidebar-icon').forEach(icon => {
+      icon.addEventListener('click', () => {
+        document.querySelectorAll('.sidebar-icon').forEach(i => i.classList.remove('active'));
+        icon.classList.add('active');
+        showToast(`Switched to ${icon.dataset.view} view`);
+      });
+    });
+    window.addEventListener('resize', onWindowResize);
+    setInterval(updateBehavior, 3500);
+    setInterval(spawnRandomChat, 2500);
+    updateBehavior();
+    animate();
+  } catch (err) {
+    console.error('Office init error:', err);
+    showToast('Office loaded with fallback mode');
+  } finally {
+    setTimeout(hideLoading, 600);
+    startBridge();
+  }
+}
+function updateCamera() {
+  const distance = 48 * zoom;
+  const height = 40 * zoom;
+  camera.position.set(
+    Math.sin(currentRotation) * distance,
+    height,
+    Math.cos(currentRotation) * distance
+  );
+  camera.lookAt(0, 0, 0);
+}
+function setupLighting() {
+  const ambient = new THREE.AmbientLight(0xd8c0c0, 0.5);
+  scene.add(ambient);
+  const hemi = new THREE.HemisphereLight(0xfff0d8, 0x9a8a6a, 0.35);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffe2c0, 0.7);
+  sun.position.set(20, 35, 18);
+  sun.castShadow = true;
+  sun.shadow.mapSize.width = 2048;
+  sun.shadow.mapSize.height = 2048;
+  sun.shadow.camera.left = -30;
+  sun.shadow.camera.right = 30;
+  sun.shadow.camera.top = 30;
+  sun.shadow.camera.bottom = -30;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.02;
+  scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xb0c8d8, 0.2);
+  fill.position.set(-15, 20, -10);
+  scene.add(fill);
+  const warm = new THREE.PointLight(0xffcc80, 0.5, 22);
+  warm.position.set(0, 5, -ROOM_DEPTH/2 + 6);
+  scene.add(warm);
+  const serverGlow = new THREE.PointLight(0x4488ff, 0.3, 12);
+  serverGlow.position.set(-ROOM_WIDTH/2 + 4, 2, -ROOM_DEPTH/2 + 3.5);
+  scene.add(serverGlow);
+  const kitchenGlow = new THREE.PointLight(0xffd0a0, 0.25, 10);
+  kitchenGlow.position.set(-ROOM_WIDTH/2 + 3, 2.5, ROOM_DEPTH/2 - 3);
+  scene.add(kitchenGlow);
+  const loungeLamp = new THREE.PointLight(0xffbb60, 0.2, 12);
+  loungeLamp.position.set(9, 2.5, 8);
+  scene.add(loungeLamp);
+}
+function createRoom() {
+  const floorGeo = new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_DEPTH);
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xecd9c2, roughness: 0.85, metalness: 0.0 });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  for (let i = 0; i < 8; i++) {
+    const plank = new THREE.Mesh(
+      new THREE.BoxGeometry(ROOM_WIDTH, 0.005, 0.03),
+      new THREE.MeshBasicMaterial({ color: 0xc4b498, transparent: true, opacity: 0.15 })
+    );
+    plank.position.set(0, 0.015, -ROOM_DEPTH/2 + 2 + i * 3);
+    scene.add(plank);
+  }
+  const rugGeo = new THREE.CircleGeometry(5, 32);
+  const rugMat = new THREE.MeshStandardMaterial({ color: 0xb8003f, roughness: 1, metalness: 0.05 });
+  const rug = new THREE.Mesh(rugGeo, rugMat);
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.set(0, 0.02, -ROOM_DEPTH/2 + 6.5);
+  rug.receiveShadow = true;
+  scene.add(rug);
+  const rugBorder = new THREE.Mesh(
+    new THREE.RingGeometry(4.5, 4.8, 32),
+    new THREE.MeshBasicMaterial({ color: 0xf2a93b, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
+  );
+  rugBorder.rotation.x = -Math.PI / 2;
+  rugBorder.position.set(0, 0.03, -ROOM_DEPTH/2 + 6.5);
+  scene.add(rugBorder);
+  const loungeRug = new THREE.Mesh(new THREE.BoxGeometry(7, 0.03, 5), new THREE.MeshStandardMaterial({ color: 0xbe6683, roughness: 1 }));
+  loungeRug.position.set(9, 0.02, 8);
+  loungeRug.receiveShadow = true;
+  scene.add(loungeRug);
+  const grid = new THREE.GridHelper(ROOM_WIDTH, 38, 0xd0c8b8, 0xddd3c5);
+  grid.position.y = 0.01;
+  grid.material.opacity = 0.2;
+  grid.material.transparent = true;
+  scene.add(grid);
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xb86a88, roughness: 0.75 });
+  const wt = 0.4;
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(ROOM_WIDTH + wt, WALL_HEIGHT, wt), wallMat);
+  backWall.position.set(0, WALL_HEIGHT/2, -ROOM_DEPTH/2 - wt/2);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  scene.add(backWall);
+  const leftWall1 = new THREE.Mesh(new THREE.BoxGeometry(wt, WALL_HEIGHT, 8), wallMat);
+  leftWall1.position.set(-ROOM_WIDTH/2 - wt/2, WALL_HEIGHT/2, -ROOM_DEPTH/2 + 4);
+  leftWall1.castShadow = true;
+  scene.add(leftWall1);
+  const leftWall2 = new THREE.Mesh(new THREE.BoxGeometry(wt, WALL_HEIGHT, 12), wallMat);
+  leftWall2.position.set(-ROOM_WIDTH/2 - wt/2, WALL_HEIGHT/2, ROOM_DEPTH/2 - 6);
+  leftWall2.castShadow = true;
+  scene.add(leftWall2);
+=== END OF PART 1 ===

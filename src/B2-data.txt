@@ -1,0 +1,73 @@
+=== FILE: src/data/dinig.ts ===
+import { useEffect, useState } from 'react';
+
+export type Role = 'Coordinator' | 'Manager' | 'Management';
+export type Coord = { id: string; name: string; role: string; emoji: string; color: string; team: string; teamColor: string };
+export type Scroll = { id: number; type: string; text: string; stage: number; anon: boolean; rating?: number };
+export type Idea = { id: number; t: string; votes: number; mine?: boolean; status: 'Proposed' | 'Approved' | 'Scheduled' | 'Done' };
+export type Kudo = { id: number; to: string; n: number; msg: string };
+export type Room = { id: string; name: string; title: string; emoji: string; step: string; roles: Role[] };
+
+export const BRAND = { maroon: '#5E0020', crimson: '#B8003F', mauve: '#BE6683', orange: '#F2A93B', sky: '#A85A3C', sun: '#BEB02E', cream: '#FFF6EE', ink: '#2B2B33' };
+export const ME = 'mika';
+
+const mk = (id: string, name: string, emoji: string, color: string, team: string, teamColor: string): Coord => ({
+  id, name, role: 'HR Coordinator', emoji, color, team, teamColor,
+});
+export const COORDS: Coord[] = [
+  mk('mika', 'Mika', '👩‍💻', '#E8503A', 'Onboarding', '#00A86B'),
+  mk('aly', 'Aly', '🧑‍🎨', '#7B93D9', 'Culture', '#B8003F'),
+  mk('jon', 'Jon', '🧑‍💼', '#F2A93B', 'Payroll Support', '#579BFC'),
+  mk('trixie', 'Trixie', '👩‍🔧', '#EC4899', 'Recruitment', '#E08A00'),
+  mk('paolo', 'Paolo', '🧑‍🏫', '#10B981', 'Onboarding', '#00A86B'),
+  mk('bea', 'Bea', '👩‍🎤', '#8B5CF6', 'Culture', '#B8003F'),
+  mk('migs', 'Migs', '🧑‍🚀', '#14B8A6', 'Payroll Support', '#579BFC'),
+  mk('lea', 'Lea', '👩‍🏫', '#F59E0B', 'Recruitment', '#E08A00'),
+  mk('rico', 'Rico', '🧑‍🔬', '#3B82F6', 'Onboarding', '#00A86B'),
+  mk('jhen', 'Jhen', '👩‍💼', '#EF4444', 'Culture', '#B8003F'),
+];
+
+const ALL: Role[] = ['Coordinator', 'Manager', 'Management'];
+const MG: Role[] = ['Manager', 'Management'];
+export const ROOMS: Room[] = [
+  { id: 'central', name: 'Central Open Space', title: 'My HR Coordinator Dashboard', emoji: '🏢', step: 'TINIG', roles: ALL },
+  { id: 'announce', name: 'Announcement Studio', title: 'Communication Effectiveness', emoji: '📢', step: 'DINIG', roles: MG },
+  { id: 'desk', name: 'Dinig Desk', title: 'Feedback-to-Action', emoji: '🛎️', step: 'TUGON', roles: ALL },
+  { id: 'pulse', name: 'Pulse Lab', title: 'Remote Engagement', emoji: '💓', step: 'UNLAD', roles: MG },
+  { id: 'plan', name: 'Planning Room', title: 'Engagement Program Planner', emoji: '🗓️', step: 'BUKLOD', roles: ALL },
+  { id: 'impact', name: 'Impact Lab', title: 'Engagement Impact', emoji: '📈', step: 'SURI', roles: MG },
+  { id: 'lounge', name: 'Kapihan Lounge', title: 'Remote Social Connection Hub', emoji: '☕', step: 'BUKLOD', roles: ALL },
+  { id: 'wall', name: 'Wall of Voices', title: 'Employee Voice Impact Board', emoji: '🗣️', step: 'UNLAD', roles: ALL },
+];
+
+export const CYCLE = [
+  { k: 'TINIG', en: 'Express', d: 'Employees communicate ideas, concerns, interests and experiences.', room: 'desk' },
+  { k: 'DINIG', en: 'Listen', d: 'HR gathers, acknowledges and evaluates employee responses.', room: 'announce' },
+  { k: 'TUGON', en: 'Respond', d: 'HR provides feedback, clarification and proposed solutions.', room: 'desk' },
+  { k: 'BUKLOD', en: 'Engage', d: 'HR develops activities and initiatives based on employee needs.', room: 'plan' },
+  { k: 'SURI', en: 'Evaluate', d: 'Employees evaluate the effectiveness of HR initiatives.', room: 'impact' },
+  { k: 'UNLAD', en: 'Improve', d: 'HR uses results to improve future programs and communication.', room: 'pulse' },
+];
+
+export const STAGES = ['Submitted', 'Acknowledged', 'Response sent', 'In progress', 'Evaluated', 'Resolved'];
+export const SCROLLS0: Scroll[] = [
+  { id: 1, type: 'Suggestion', text: 'Lack of virtual employee activities', stage: 3, anon: false },
+  { id: 2, type: 'Concern', text: 'Unclear schedule change notice', stage: 1, anon: true },
+  { id: 3, type: 'Appreciation', text: 'Thank you for the clear leave guide', stage: 5, anon: false },
+];
+export const IDEAS0: Idea[] = [
+  { id: 1, t: 'Virtual Kape Break', votes: 14, status: 'Approved' },
+  { id: 2, t: 'Paint-and-Sip', votes: 9, status: 'Proposed' },
+  { id: 3, t: 'Tagalog Trivia Night', votes: 12, status: 'Proposed' },
+  { id: 4, t: 'Wellness Wednesday', votes: 7, status: 'Proposed' },
+];
+export const KUDOS0: Kudo[] = [{ id: 1, to: 'Aly', n: 20, msg: 'Salamat sa mabilis na sagot sa clarification!' }];
+
+export function useLocal<T>(key: string, init: T): [T, (v: T | ((p: T) => T)) => void] {
+  const [v, setV] = useState<T>(() => {
+    try { const s = localStorage.getItem(key); return s ? (JSON.parse(s) as T) : init; } catch { return init; }
+  });
+  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage unavailable */ } }, [key, v]);
+  return [v, setV];
+}
+=== END OF FILE: src/data/dinig.ts ===

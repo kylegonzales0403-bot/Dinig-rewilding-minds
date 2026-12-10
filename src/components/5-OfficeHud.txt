@@ -1,0 +1,119 @@
+// PATH: src/components/OfficeHud.tsx
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Eye, Lock } from 'lucide-react';
+import { COORDS, ROOMS, initials } from '@/data/dinig';
+import type { Role } from '@/data/dinig';
+import { PRIVATE_ROOM, ROLE_META, VISIBILITY_RULES, lockedRoomsFor } from '@/data/access';
+import type { Peer, PresenceStatus } from '@/hooks/usePresence';
+
+/**
+ * Real presence HUD for the virtual office (replaces the three fake video tiles).
+ *  - a pill with who is online right now
+ *  - a panel with where everyone is, your own status, and exactly what others can see about you
+ */
+
+const DOT: Record<PresenceStatus, string> = { working: '#10B981', meeting: '#8B5CF6', idle: '#F59E0B', away: '#A3A3A3' };
+const LABEL: Record<PresenceStatus, string> = { working: 'Working', meeting: 'In a meeting', idle: 'Idle', away: 'Away' };
+const MINE: PresenceStatus[] = ['working', 'meeting', 'idle'];
+
+const where = (p: Peer) => (p.status === 'away' ? 'Away' : p.room === PRIVATE_ROOM ? 'Private room' : p.room ? ROOMS.find((r) => r.id === p.room)?.name ?? 'Office' : 'Open floor');
+const colorOf = (avatar: string) => COORDS.find((c) => c.id === avatar)?.color ?? '#737373';
+
+type Props = { peers: Peer[]; role: Role; status: PresenceStatus; onStatus: (s: PresenceStatus) => void; onPick: (avatar: string) => void };
+
+export default function OfficeHud({ peers, role, status, onStatus, onPick }: Props) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', down);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+  }, [open]);
+
+  const locked = lockedRoomsFor(role).map((id) => ROOMS.find((r) => r.id === id)?.name ?? id);
+  const occupancy = ROOMS.map((r) => ({ r, n: peers.filter((p) => p.room === r.id).length })).filter((x) => x.n > 0);
+  const me = peers.find((p) => p.self);
+
+  return (
+    <div ref={box} className="absolute left-1/2 top-3 z-20 hidden -translate-x-1/2 sm:block">
+      <button
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-label="Who is online"
+        className="flex items-center gap-2.5 rounded-full bg-white/90 py-1.5 pl-2 pr-3 shadow-lg ring-1 ring-black/5 backdrop-blur transition hover:bg-white"
+      >
+        <span className="flex -space-x-2">
+          {peers.slice(0, 5).map((p) => (
+            <span key={p.key} className="relative flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold text-white ring-2 ring-white" style={{ background: colorOf(p.avatar) }} title={`${p.name} · ${LABEL[p.status]}`}>
+              {initials(p.name)}
+              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white" style={{ background: DOT[p.status] }} />
+            </span>
+          ))}
+        </span>
+        <span className="text-xs font-semibold text-neutral-800">{peers.length} online</span>
+        <ChevronDown size={14} className={`text-neutral-400 transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <div className="modal-in absolute left-1/2 top-12 w-[22rem] max-w-[90vw] -translate-x-1/2 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl">
+          <div className="max-h-[70vh] overflow-y-auto">
+            <section className="p-3">
+              <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">In the office now</h4>
+              <ul className="space-y-0.5">
+                {peers.map((p) => (
+                  <li key={p.key}>
+                    <button onClick={() => { onPick(p.avatar); setOpen(false); }} className="flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left transition hover:bg-neutral-50">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white" style={{ background: colorOf(p.avatar) }}>{initials(p.name)}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 truncate text-[13px] font-medium text-neutral-900">{p.name}{p.self && <i className="text-[10px] font-normal not-italic text-neutral-400">you</i>}</span>
+                        <span className="flex items-center gap-1 truncate text-[11px] text-neutral-500">
+                          {p.restricted && <Lock size={10} />}{where(p)}{p.task ? ` · ${p.task}` : ''}
+                        </span>
+                      </span>
+                      <span className="shrink-0 rounded-md bg-neutral-100 px-1.5 py-0.5 text-[10px] font-semibold text-neutral-600">{ROLE_META[p.role].short}</span>
+                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: DOT[p.status] }} title={LABEL[p.status]} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {occupancy.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {occupancy.map(({ r, n }) => <span key={r.id} className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-600">{r.name} · {n}</span>)}
+                </div>
+              )}
+            </section>
+
+            <section className="border-t border-neutral-100 p-3">
+              <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">Your status</h4>
+              <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Your status">
+                {MINE.map((s) => (
+                  <button key={s} role="radio" aria-checked={me?.status === s || (!me && status === s)} onClick={() => onStatus(s)}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${status === s ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'}`}>
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: DOT[s] }} />{LABEL[s].replace('In a meeting', 'Meeting')}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="border-t border-neutral-100 bg-neutral-50 p-3">
+              <h4 className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-400"><Eye size={11} />What others can see about you</h4>
+              <ul className="space-y-1">
+                {VISIBILITY_RULES.map((v) => (
+                  <li key={v.who} className="text-[11px] leading-snug text-neutral-600"><b className="font-semibold text-neutral-800">{v.who}:</b> {v.sees}</li>
+                ))}
+              </ul>
+              <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-neutral-500">
+                <Lock size={11} className="mt-0.5 shrink-0" />
+                {locked.length === 0 ? 'As Management you can enter every room.' : <>As {ROLE_META[role].short} you cannot enter: {locked.join(', ')}.</>}
+              </p>
+            </section>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

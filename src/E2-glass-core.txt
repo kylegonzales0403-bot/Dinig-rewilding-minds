@@ -1,0 +1,541 @@
+=== FILE: src/glass.css ===
+/* =====================================================================
+   DINIG glass design system
+   Red-glass wallpaper + frosted surfaces + Apple-style bento tiles.
+   Loaded after index.css, so it re-themes every existing screen
+   (including vendored files) without touching their markup.
+   ===================================================================== */
+:root {
+  --ruby-950: #2b000e;
+  --ruby-900: #4a0019;
+  --ruby-800: #7a0a2e;
+  --crimson: #b8003f;
+  --rose: #e5484d;
+  --coral: #ff7a59;
+  --peach: #ffb38a;
+  --glass-hi: rgba(255, 255, 255, 0.78);
+  --glass-lo: rgba(255, 255, 255, 0.56);
+  --glass-edge: rgba(255, 255, 255, 0.7);
+  --glass-shadow: 0 1px 0 rgba(255, 255, 255, 0.75) inset, 0 24px 48px -24px rgba(60, 0, 20, 0.55);
+  --ink: #26121a;
+}
+
+/* ---------- wallpaper: red gradient the glass sits on ---------- */
+html { background: #5a0422; }
+body {
+  color: var(--ink);
+  background:
+    radial-gradient(55% 45% at 10% 6%, rgba(255, 122, 89, 0.6), transparent 62%),
+    radial-gradient(48% 42% at 92% 10%, rgba(255, 92, 122, 0.55), transparent 64%),
+    radial-gradient(52% 50% at 80% 96%, rgba(255, 179, 138, 0.5), transparent 64%),
+    radial-gradient(60% 60% at 4% 100%, rgba(74, 0, 25, 0.95), transparent 66%),
+    linear-gradient(135deg, #5a0422 0%, #9b0a38 38%, #c8143f 64%, #e8503e 100%) !important;
+  background-attachment: fixed !important;
+}
+/* the shell and page wrappers must let the wallpaper through */
+.bg-\[\#F6F3F4\] { background: transparent !important; }
+
+/* ---------- surfaces ---------- */
+.glass-tile,
+.bento,
+.card-lift {
+  background: linear-gradient(150deg, var(--glass-hi), var(--glass-lo));
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  backdrop-filter: blur(28px) saturate(175%);
+  border: 1px solid var(--glass-edge);
+  border-radius: 28px;
+  box-shadow: var(--glass-shadow);
+  transition: none;
+}
+.bento-hover:hover,
+.card-lift:hover { transform: none !important; box-shadow: var(--glass-shadow) !important; }
+
+.glass,
+.bg-white\/95,
+.bg-white\/90,
+.bg-white\/80 {
+  background: rgba(255, 255, 255, 0.66) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+}
+.bg-white {
+  background-color: rgba(255, 255, 255, 0.66);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+.bg-neutral-100, .bg-neutral-50, .bg-slate-100 { background-color: rgba(255, 255, 255, 0.42) !important; }
+.bg-\[\#FFF6EE\], .bg-\[\#FFF9F5\], .bg-\[\#F8EFF1\] { background-color: rgba(255, 255, 255, 0.5) !important; }
+.ring-neutral-200, .ring-neutral-200\/70, .ring-neutral-200\/80, .ring-black\/5 { --tw-ring-color: rgba(255, 255, 255, 0.6) !important; }
+.border-\[\#F0E2E4\], .border-\[\#F6EDEF\], .border-neutral-200, .border-neutral-200\/70, .border-slate-200, .border-slate-100 { border-color: rgba(255, 255, 255, 0.55) !important; }
+.shadow-2xl { box-shadow: 0 30px 70px -20px rgba(43, 0, 14, 0.6) !important; }
+
+/* Straight layout: rows inside a tile are flat lines, never cards inside cards */
+.glass-tile :is(div, li, article, section).bg-white,
+.bento :is(div, li, article, section).bg-white {
+  background: transparent !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none !important;
+  --tw-ring-color: transparent !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(74, 0, 25, 0.09) !important;
+}
+.glass-tile :is(div, li, article, section).bg-white:last-child,
+.bento :is(div, li, article, section).bg-white:last-child { border-bottom: 0 !important; }
+.glass-tile .divide-y > * + *, .bento .divide-y > * + * { border-color: rgba(74, 0, 25, 0.09) !important; }
+
+/* ---------- red glass buttons ---------- */
+button.bg-\[\#B8003F\],
+a.bg-\[\#B8003F\],
+.btn-glass,
+button.rounded-xl.px-3.py-2.text-xs.font-bold.text-white.shadow-sm {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 55%),
+    rgba(184, 0, 63, 0.9) !important;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5) inset, 0 10px 22px -10px rgba(122, 0, 40, 0.8) !important;
+  color: #fff;
+}
+button.bg-\[\#B8003F\]:hover, .btn-glass:hover, button.rounded-xl.px-3.py-2.text-xs.font-bold.text-white.shadow-sm:hover { filter: brightness(1.08); }
+button.bg-neutral-900 { background: rgba(43, 0, 14, 0.82) !important; }
+
+/* ---------- form controls ---------- */
+input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea, select {
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-radius: 14px;
+  color: var(--ink);
+  transition: box-shadow 0.15s, background 0.15s;
+}
+input::placeholder, textarea::placeholder { color: rgba(38, 18, 26, 0.45); }
+input:focus, textarea:focus, select:focus { background: rgba(255, 255, 255, 0.85); outline: none; box-shadow: 0 0 0 3px rgba(184, 0, 63, 0.35); }
+:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 4px rgba(184, 0, 63, 0.7); }
+
+/* ---------- dropdown filters (single line) ---------- */
+.select-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 30px 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8) inset;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.select-pill > span { color: rgba(38, 18, 26, 0.55); font-weight: 500; }
+.select-pill select {
+  appearance: none; -webkit-appearance: none;
+  background: transparent !important; border: 0 !important; box-shadow: none !important;
+  padding: 0; margin: 0; height: 100%; font-weight: 600; font-size: 12px; color: var(--ink); cursor: pointer;
+}
+.select-pill select:focus { box-shadow: none !important; }
+.select-pill:focus-within { box-shadow: 0 0 0 3px rgba(184, 0, 63, 0.35); }
+.select-pill > svg { position: absolute; right: 10px; pointer-events: none; color: rgba(38, 18, 26, 0.6); }
+.filter-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.filter-row::-webkit-scrollbar { display: none; }
+
+/* ---------- wallpaper-level headings are white ---------- */
+.page-title { color: #fff; text-shadow: 0 2px 24px rgba(43, 0, 14, 0.45); }
+
+/* ---------- Dock (Apple-style, floating, glass) ---------- */
+.dock {
+  display: flex; align-items: flex-end; gap: 6px; padding: 8px 10px;
+  border-radius: 28px;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.16));
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 24px 50px -16px rgba(43, 0, 14, 0.7);
+}
+.dock-item {
+  position: relative; display: flex; align-items: center; justify-content: center; flex: none;
+  width: 46px; height: 46px; border-radius: 15px; color: #fff;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.08));
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s;
+  transform-origin: bottom center;
+}
+.dock-item:hover { transform: translateY(-6px) scale(1.18); }
+.dock-item[aria-current='page'] {
+  background: linear-gradient(160deg, #fff, rgba(255, 255, 255, 0.82)); color: var(--crimson);
+  box-shadow: 0 10px 22px -10px rgba(43, 0, 14, 0.7);
+}
+.dock-item[aria-current='page']::after {
+  content: ''; position: absolute; bottom: -7px; width: 4px; height: 4px; border-radius: 99px; background: #fff;
+}
+.dock-tip {
+  position: absolute; bottom: calc(100% + 14px); left: 50%; transform: translateX(-50%) scale(0.9);
+  padding: 4px 10px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #fff;
+  background: rgba(43, 0, 14, 0.78); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  opacity: 0; pointer-events: none; transition: opacity 0.15s, transform 0.15s;
+}
+.dock-item:hover .dock-tip, .dock-item:focus-visible .dock-tip { opacity: 1; transform: translateX(-50%) scale(1); }
+.dock-sep { align-self: center; width: 1px; height: 30px; background: rgba(255, 255, 255, 0.4); margin: 0 2px; flex: none; }
+@media (max-width: 767px) {
+  .dock { overflow-x: auto; scrollbar-width: none; }
+  .dock::-webkit-scrollbar { display: none; }
+  .dock-item { width: 42px; height: 42px; }
+  .dock-tip { display: none; }
+}
+
+/* ---------- Home launcher tiles ---------- */
+.app-tile {
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 18px;
+  padding: 20px; text-align: left; min-height: 150px; overflow: hidden;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.app-tile:hover { transform: scale(1.015); }
+.app-tile:active { transform: scale(0.99); }
+.glass-tile.ruby,
+.app-tile.ruby {
+  background: linear-gradient(150deg, rgba(122, 10, 46, 0.78), rgba(184, 0, 63, 0.62) 60%, rgba(255, 122, 89, 0.55));
+  border-color: rgba(255, 255, 255, 0.45); color: #fff;
+}
+.app-icon {
+  display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 16px;
+  color: #fff; background: linear-gradient(160deg, #e5484d, #b8003f);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5) inset, 0 10px 20px -10px rgba(122, 0, 40, 0.9);
+}
+.ruby .app-icon { background: linear-gradient(160deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0.12)); border: 1px solid rgba(255, 255, 255, 0.5); }
+
+/* ---------- misc ---------- */
+* { scrollbar-color: rgba(255, 255, 255, 0.5) transparent; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.55); }
+.stagger > * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .dock-item, .app-tile, .dock-tip { transition: none !important; }
+  .dock-item:hover, .app-tile:hover { transform: none; }
+}
+
+/* ---------- calm the old FX layer so glass stays crisp ---------- */
+.fx-aurora, .fx-grain { display: none !important; }
+.bento::before, .bento::after { display: none !important; }
+.bento, .bento-hover { transform: none !important; will-change: auto; }
+.fx-pre { opacity: 1 !important; transform: none !important; filter: none !important; }
+::selection { background: rgba(255, 255, 255, 0.7); color: var(--ruby-900); }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.55); background-clip: content-box; }
+.recharts-cartesian-grid line { stroke: rgba(74, 0, 25, 0.14); }
+.recharts-cartesian-axis-tick-value { fill: rgba(38, 18, 26, 0.65); }
+
+/* ---------- legible muted text on glass ---------- */
+.text-neutral-400, .text-slate-400, .text-gray-400 { color: rgba(38, 18, 26, 0.62) !important; }
+.text-neutral-500, .text-slate-500, .text-gray-500 { color: rgba(38, 18, 26, 0.74) !important; }
+.text-neutral-600, .text-slate-600 { color: rgba(38, 18, 26, 0.82) !important; }
+/* but keep them light where they sit on the dark/ruby surfaces or the wallpaper */
+.ruby .text-neutral-400, .ruby .text-neutral-500, .ruby .text-neutral-600 { color: rgba(255, 255, 255, 0.8) !important; }
+
+/* footnotes that sit directly on the wallpaper */
+.stagger > p, main > div > p { color: rgba(255, 255, 255, 0.85) !important; }
+=== END OF FILE: src/glass.css ===
+
+=== FILE: tailwind.config.js ===
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        ink: '#2B2438',
+        inkSoft: '#4A3F5C',
+        parchment: {
+          DEFAULT: '#F4E4C1',
+          light: '#FBF0DA',
+          dark: '#E8D3A5',
+          deep: '#D9BF8C',
+        },
+        wood: {
+          DEFAULT: '#7A4B2A',
+          light: '#9A6636',
+          dark: '#4E2F1B',
+        },
+        forge: {
+          DEFAULT: '#E8743B',
+          dark: '#C95A26',
+          light: '#F5986B',
+        },
+        ember: {
+          DEFAULT: '#F2B84B',
+          dark: '#D99A2B',
+          light: '#F9D68A',
+        },
+        grass: {
+          DEFAULT: '#6BAA4F',
+          dark: '#4F8539',
+          light: '#8CC46E',
+        },
+        stone: {
+          DEFAULT: '#8C8F98',
+          dark: '#6B6E78',
+          light: '#B4B7BF',
+        },
+        banner: {
+          DEFAULT: '#C8433A',
+          dark: '#A02F28',
+          light: '#E06A5F',
+        },
+        sky: {
+          DEFAULT: '#8FD3F4',
+          dark: '#5FB2DD',
+        },
+      },
+      // ONE typeface everywhere: Inter. `font-display` is kept as an alias so every
+      // existing heading class still works, but it now renders Inter too.
+      fontFamily: {
+        sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Display', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Display', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        body: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+      },
+      borderColor: {
+        DEFAULT: 'rgba(255,255,255,0.55)',
+      },
+      boxShadow: {
+        card: '0 3px 0 0 #2B2438, 0 6px 14px rgba(43,36,56,0.18)',
+        soft: '0 1px 0 rgba(255,255,255,0.7) inset, 0 20px 40px -22px rgba(60,0,20,0.45)',
+        lift: '0 2px 4px rgba(16,24,40,0.04), 0 18px 36px -16px rgba(94,0,32,0.22)',
+        btn: '0 3px 0 0 #2B2438',
+        'btn-sm': '0 2px 0 0 #2B2438',
+      },
+      borderRadius: {
+        card: '14px',
+      },
+      keyframes: {
+        floatY: {
+          '0%, 100%': { transform: 'translateY(0)' },
+          '50%': { transform: 'translateY(-6px)' },
+        },
+        flicker: {
+          '0%, 100%': { opacity: '1' },
+          '50%': { opacity: '0.6' },
+        },
+      },
+      animation: {
+        floatY: 'floatY 3s ease-in-out infinite',
+        flicker: 'flicker 1.6s ease-in-out infinite',
+      },
+    },
+  },
+  plugins: [],
+};
+=== END OF FILE: tailwind.config.js ===
+
+=== FILE: src/main.tsx ===
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import App from './App.tsx';
+import { StoreProvider } from './store.tsx';
+import { ToastHost } from './components/ui/Feedback.tsx';
+import './index.css';
+import './fx.css';
+import './glass.css';
+import FX from './components/FXRuntime.tsx';
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <StoreProvider>
+        <App />
+        <ToastHost />
+        <FX />
+      </StoreProvider>
+    </BrowserRouter>
+  </StrictMode>
+);
+=== END OF FILE: src/main.tsx ===
+
+=== FILE: src/components/Dock.tsx ===
+import type { ReactNode } from 'react';
+
+export type DockItem = { id: string; label: string; icon: ReactNode; badge?: number };
+
+/**
+ * Apple-style floating dock. One icon button per section of the app, grouped by thin separators.
+ * Hover (or keyboard focus) lifts the icon and shows its name; the current section is lit.
+ */
+export default function Dock({ groups, active, onPick }: { groups: DockItem[][]; active: string; onPick: (id: string) => void }) {
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-3 z-40 flex justify-start pl-3 md:justify-center md:pl-0">
+      <nav aria-label="App sections" className="dock pointer-events-auto max-w-[calc(100vw-5.75rem)] md:max-w-none">
+        {groups.map((g, gi) => (
+          <div key={gi} className="flex items-end gap-1.5">
+            {gi > 0 && <span className="dock-sep" aria-hidden="true" />}
+            {g.map((it) => (
+              <button
+                key={it.id}
+                type="button"
+                onClick={() => onPick(it.id)}
+                aria-label={it.label}
+                aria-current={active === it.id ? 'page' : undefined}
+                className="dock-item"
+              >
+                {it.icon}
+                <span className="dock-tip" role="tooltip">{it.label}</span>
+                {it.badge ? <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-white px-1 text-[10px] font-bold text-[#B8003F]">{it.badge}</span> : null}
+              </button>
+            ))}
+          </div>
+        ))}
+      </nav>
+    </div>
+  );
+}
+=== END OF FILE: src/components/Dock.tsx ===
+
+=== FILE: src/components/Launcher.tsx ===
+import type { ReactNode } from 'react';
+import { ArrowUpRight } from 'lucide-react';
+
+export type LauncherTile = {
+  id: string;
+  title: string;
+  desc: string;
+  icon: ReactNode;
+  meta?: string;
+  /** Tailwind grid classes that give the tile its bento size. */
+  size: string;
+  ruby?: boolean;
+};
+
+/**
+ * Home screen shown right after sign-in: every section of DINIG as one bento tile with its icon,
+ * so people see everything the app offers and open it in one tap.
+ */
+export default function Launcher({ name, roleLabel, tiles, onOpen }: { name: string; roleLabel: string; tiles: LauncherTile[]; onOpen: (id: string) => void }) {
+  const h = new Date().getHours();
+  const hello = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const first = name.split(' ')[0] || name;
+  return (
+    <section aria-label="Everything in DINIG" className="space-y-5">
+      <div className="px-1 pt-2">
+        <h1 className="page-title text-3xl font-semibold tracking-tight sm:text-4xl">{hello}, {first}</h1>
+        <p className="mt-1 text-sm text-white/85">{roleLabel}. Everything in DINIG is one tap away.</p>
+      </div>
+      <div className="grid auto-rows-[minmax(150px,auto)] grid-cols-2 gap-3 md:grid-cols-6 lg:grid-cols-12 lg:gap-4">
+        {tiles.map((t) => (
+          <button key={t.id} type="button" onClick={() => onOpen(t.id)} className={`glass-tile app-tile ${t.ruby ? 'ruby' : ''} ${t.size}`}>
+            <span className="flex items-start justify-between">
+              <span className="app-icon">{t.icon}</span>
+              <ArrowUpRight size={18} className={t.ruby ? 'text-white/80' : 'text-neutral-500'} aria-hidden="true" />
+            </span>
+            <span className="block">
+              <span className="block text-lg font-semibold tracking-tight">{t.title}</span>
+              <span className={`mt-0.5 block text-[13px] leading-snug ${t.ruby ? 'text-white/85' : 'text-neutral-600'}`}>{t.desc}</span>
+              {t.meta && <span className={`mt-2 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${t.ruby ? 'bg-white/25 text-white' : 'bg-[#B8003F]/10 text-[#B8003F]'}`}>{t.meta}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+=== END OF FILE: src/components/Launcher.tsx ===
+
+=== FILE: src/components/insights/Viz.tsx ===
+import type { ReactNode } from 'react';
+import { CartesianGrid, Pie, PieChart, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from 'recharts';
+import { Empty } from '@/components/insights/Kit';
+
+/**
+ * Shared chart + typography pieces so Home, Kudos and Suggestions look like Insights.
+ * Type rules: titles = Source Serif 4 (font-display, bold); everything else = Inter; numbers = tabular.
+ */
+
+export const PageHead = ({ eyebrow, title, sub, right }: { eyebrow?: ReactNode; title: string; sub?: ReactNode; right?: ReactNode }) => (
+  <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="min-w-0">
+      {eyebrow && <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-white/85">{eyebrow}</p>}
+      <h1 className="page-title mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
+      {sub && <p className="mt-0.5 text-sm text-white/85">{sub}</p>}
+    </div>
+    {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
+  </div>
+);
+
+type TipItem = { name?: string | number; value?: number | string; payload?: Record<string, unknown> };
+function Tip({ active, items, render }: { active?: boolean; items?: TipItem[]; render: (i: TipItem) => ReactNode }) {
+  if (!active || !items?.length) return null;
+  return <div className="rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs shadow-lg">{render(items[0])}</div>;
+}
+
+export type Slice = { name: string; value: number; color: string };
+
+/** Donut (pie) with a centre total and a legend. */
+export function Donut({ data, centre, empty = 'Nothing to show yet.' }: { data: Slice[]; centre: string; empty?: string }) {
+  const rows = data.filter((d) => d.value > 0).map((d) => ({ ...d, fill: d.color }));
+  const sum = rows.reduce((a, d) => a + d.value, 0);
+  if (sum === 0) return <Empty>{empty}</Empty>;
+  return (
+    <div className="flex flex-col items-center gap-4 sm:flex-row">
+      <div className="relative h-36 w-36 shrink-0">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie data={rows} dataKey="value" nameKey="name" innerRadius="66%" outerRadius="100%" paddingAngle={rows.length > 1 ? 3 : 0} stroke="none" />
+            <Tooltip content={(p) => <Tip active={p.active} items={p.payload as unknown as TipItem[]} render={(i) => <><b className="text-neutral-900">{i.name}</b> · {i.value} ({Math.round((Number(i.value) / sum) * 100)}%)</>} />} />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-2xl font-semibold tabular-nums leading-none text-neutral-900">{sum}</span>
+          <span className="mt-1 text-[10px] font-medium uppercase tracking-wider text-neutral-400">{centre}</span>
+        </div>
+      </div>
+      <ul className="w-full min-w-0 flex-1 space-y-1.5">
+        {rows.map((r) => (
+          <li key={r.name} className="flex items-center gap-2 text-[12px] text-neutral-600">
+            <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.color }} />
+            <span className="min-w-0 flex-1 truncate">{r.name}</span>
+            <b className="tabular-nums text-neutral-900">{r.value}</b>
+            <span className="w-9 text-right tabular-nums text-neutral-400">{Math.round((r.value / sum) * 100)}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export type Dot = { day: number; hours: number; label: string };
+
+/** Scatter: how long each reply took (hours) against how long ago the suggestion arrived (days). */
+export function ResponseScatter({ points, target = 48 }: { points: Dot[]; target?: number }) {
+  if (points.length === 0) return <Empty>Each reply will appear here as a dot.</Empty>;
+  const maxDay = Math.max(7, ...points.map((p) => p.day));
+  return (
+    <div className="h-52 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <ScatterChart margin={{ left: -10, right: 12, top: 8, bottom: 0 }}>
+          <CartesianGrid stroke="#EFEFEF" />
+          <XAxis type="number" dataKey="day" name="Days ago" reversed domain={[0, maxDay]} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#737373' }} />
+          <YAxis type="number" dataKey="hours" name="Hours to reply" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: '#737373' }} width={44} />
+          <ReferenceLine y={target} stroke="#10B981" strokeDasharray="4 4" label={{ value: `${target}h target`, fontSize: 10, fill: '#059669', position: 'insideTopRight' }} />
+          <Tooltip cursor={{ strokeDasharray: '3 3', stroke: '#D4D4D4' }} content={(p) => <Tip active={p.active} items={p.payload as unknown as TipItem[]} render={(i) => <><b className="text-neutral-900">{String(i.payload?.label ?? 'Suggestion')}</b><br />{Number(i.payload?.hours).toFixed(1)} h to reply · {String(i.payload?.day)} d ago</>} />} />
+          <Scatter data={points} fill="#B8003F" fillOpacity={0.75} />
+        </ScatterChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Ranked horizontal bars (leaderboards, breakdowns). */
+export function RankBars({ rows, suffix = '' }: { rows: { label: string; value: number; color: string; lead?: ReactNode }[]; suffix?: string }) {
+  if (rows.length === 0) return <Empty>No data yet.</Empty>;
+  const max = Math.max(...rows.map((r) => r.value), 1);
+  return (
+    <ul className="space-y-3">
+      {rows.map((r) => (
+        <li key={r.label} className="flex items-center gap-2.5">
+          {r.lead}
+          <div className="min-w-0 flex-1">
+            <div className="mb-1 flex items-center justify-between text-[12px]"><span className="truncate font-medium text-neutral-800">{r.label}</span><b className="tabular-nums text-neutral-900">{r.value}{suffix}</b></div>
+            <div className="h-1.5 rounded-full bg-neutral-100"><div className="h-1.5 rounded-full transition-all duration-700" style={{ width: `${(r.value / max) * 100}%`, background: r.color }} /></div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+=== END OF FILE: src/components/insights/Viz.tsx ===
+

@@ -1,0 +1,797 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Menu, ShieldCheck, Search, Mic, MicOff, Video, VideoOff, ScreenShare, Maximize, Plus, Minus, RotateCw, Tag, Lock, X, ArrowLeft, Repeat, ChevronDown, Send, MessageCircle, User, Building2, Megaphone, Inbox, Activity, Calendar, TrendingUp, Coffee, Quote } from 'lucide-react';
+import OfficeFrame from './components/OfficeFrame';
+import Landing from './components/Landing';
+import HomeDashboard from './components/HomeDashboard';
+import type { Go } from './components/HomeDashboard';
+import { PublicFooter } from './components/SiteChrome';
+import type { OfficeHandle, AgentState } from './components/OfficeFrame';
+import { Logo, ProfileCard, KudosCard, Card, H, Stat, Bar, Chip, Gauge, Btn, GRAD } from './components/OfficeCards';
+import { MainDash, CommDash, FeedbackDash, PulseDash } from './components/DashA';
+import { PlannerDash, ImpactDash, LoungeDash, WallDash } from './components/DashB';
+import { COORDS, ROOMS, CYCLE, KUDOS0, SCROLLS0, IDEAS0, STAGES, ME, useLocal, initials } from './data/dinig';
+import type { Role, Kudo, Idea, Scroll } from './data/dinig';
+import { supabase, hasSupabase } from './lib/supabase';
+
+type Tab = 'Home' | 'Overview' | 'People' | 'Team' | 'Kudos' | 'Virtual Office' | 'Insights' | 'Programs' | 'Suggestion Inbox';
+const TABS: Tab[] = ['Home', 'Overview', 'People', 'Team', 'Kudos', 'Virtual Office', 'Insights', 'Programs', 'Suggestion Inbox'];
+const ROLE_LABEL: Record<Role, string> = { Coordinator: 'HR Coordinator', Manager: 'HR Manager / Supervisor', Management: 'Management' };
+const STATUS_COLOR: Record<string, string> = { working: '#00C875', idle: '#FDAB3D', meeting: '#8B5CF6', walking: '#38BDF8' };
+const MAROON = '#5E0020';
+type ChatMsg = { id: string; display_name: string; content: string; created_at: string };
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+const STATUS_STYLE: Record<string, { bg: string; label: string }> = {
+  Open: { bg: '#FDAB3D', label: 'Open' },
+  'In review': { bg: '#38BDF8', label: 'In review' },
+  Resolved: { bg: '#00C875', label: 'Resolved' },
+};
+
+const ROOM_ICON: Record<string, ReactNode> = {
+  central: <Building2 size={20} />,
+  announce: <Megaphone size={20} />,
+  desk: <Inbox size={20} />,
+  pulse: <Activity size={20} />,
+  plan: <Calendar size={20} />,
+  impact: <TrendingUp size={20} />,
+  lounge: <Coffee size={20} />,
+  wall: <Quote size={20} />,
+};
+
+function AnonymousFeedbackBox() {
+  const [items, setItems] = useState<{ id: string; content: string; category: string; created_at: string; status: string }[]>([]);
+  const [replies, setReplies] = useState<{ id: string; feedback_id: string; content: string; created_at: string }[]>([]);
+  const [text, setText] = useState('');
+  const [category, setCategory] = useState('Suggestion');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (!supabase) return;
+    const db = supabase;
+    (async () => {
+      const [{ data }, { data: reps }] = await Promise.all([
+        db.from('anonymous_feedback').select('id, content, category, created_at, status').order('created_at', { ascending: false }).limit(20),
+        db.from('anonymous_feedback_replies').select('id, feedback_id, content, created_at').order('created_at', { ascending: true }).limit(200),
+      ]);
+      if (data) setItems(data);
+      if (reps) setReplies(reps);
+    })();
+    const ch = db
+      .channel('dinig-anon-feedback')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'anonymous_feedback' }, (p) => {
+        setItems((prev) => [p.new as (typeof prev)[number], ...prev].slice(0, 20));
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'anonymous_feedback_replies' }, (p) => {
+        setReplies((prev) => [...prev, p.new as (typeof prev)[number]]);
+      })
+      .subscribe();
+    return () => { void db.removeChannel(ch); };
+  }, []);
+
+  const send = async () => {
+    const t = text.trim();
+    if (!t || busy) return;
+    setBusy(true); setErr('');
+    if (!supabase) {
+      setItems((prev) => [{ id: `local-${Date.now()}`, content: t, category, created_at: new Date().toISOString(), status: 'Open' }, ...prev].slice(0, 20));
+      setText(''); setBusy(false);
+      return;
+    }
+    const { error } = await supabase.from('anonymous_feedback').insert({ content: t.slice(0, 500), category });
+    setBusy(false);
+    if (error) { setErr('Could not send. Try again.'); return; }
+    setText('');
+  };
+
+  return (
+    <Card>
+      <H>Anonymous suggestion box</H>
+      <div className="flex items-start gap-2 rounded-xl bg-[#16A34A]/10 p-3 ring-1 ring-[#16A34A]/25">
+        <ShieldCheck size={18} className="mt-0.5 shrink-0 text-[#16A34A]" />
+        <p className="text-xs font-semibold leading-snug text-[#166534]">Your information is protected and kept confidential. Suggestions are fully anonymous — the database records no name, account or identity.</p>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {['Concern', 'Suggestion', 'Opinion', 'Appreciation'].map((t) => (
+          <button key={t} onClick={() => setCategory(t)} className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${category === t ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>{t}</button>
+        ))}
+      </div>
+      <textarea
+        className="mt-2 h-24 w-full resize-y rounded-lg border border-slate-200 p-2.5 text-sm outline-none transition focus:border-[#B8003F] focus:ring-2 focus:ring-[#B8003F]/20"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={500}
+        placeholder="Share a suggestion with HR — no one will know it was you."
+        aria-label="Anonymous suggestion"
+      />
+      <div className="mt-1 flex items-center justify-between gap-2">
+        {err ? <p role="alert" className="text-xs font-semibold text-[#B8003F]">{err}</p> : <span />}
+        <span className="text-[10px] text-slate-400">{text.length}/500</span>
+      </div>
+      <Btn className="mt-1 w-full" disabled={!text.trim() || busy} onClick={send}>{busy ? 'Sending…' : 'Send anonymously'}</Btn>
+      {items.length > 0 && (
+        <div className="mt-4">
+          <H>Recent suggestions</H>
+          <div className="space-y-2">
+            {items.map((s) => {
+              const st = STATUS_STYLE[s.status] || STATUS_STYLE.Open;
+              const repliesFor = replies.filter((r) => r.feedback_id === s.id);
+              return (
+                <div key={s.id} className="rounded-xl border border-[#F0E2E4] bg-[#FFF9F5] p-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Chip tone="a">{s.category}</Chip>
+                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ background: st.bg }}>
+                      <span className="h-1.5 w-1.5 rounded-full bg-white/80" />{st.label}
+                    </span>
+                    <span className="text-[11px] text-slate-400">· anonymous</span>
+                  </div>
+                  <p className="mt-1.5 break-words text-sm text-[#2B2B33]">{s.content}</p>
+                  {repliesFor.map((r) => (
+                    <div key={r.id} className="mt-2 rounded-lg border-l-4 border-[#16A34A] bg-white p-2 text-xs">
+                      <div className="font-bold text-[#166534]">HR response</div>
+                      <div className="mt-0.5 break-words text-slate-600">{r.content}</div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+
+function SuggestionInbox({ myName }: { myName: string }) {
+  const [items, setItems] = useState<{ id: string; content: string; category: string; created_at: string; status: string }[]>([]);
+  const [replies, setReplies] = useState<{ id: string; feedback_id: string; content: string; created_at: string }[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState('');
+  const [err, setErr] = useState('');
+  const [catFilter, setCatFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+
+  useEffect(() => {
+    if (!supabase) return;
+    const db = supabase;
+    (async () => {
+      const [{ data }, { data: reps }] = await Promise.all([
+        db.from('anonymous_feedback').select('id, content, category, created_at, status').order('created_at', { ascending: false }).limit(50),
+        db.from('anonymous_feedback_replies').select('id, feedback_id, content, created_at').order('created_at', { ascending: true }).limit(200),
+      ]);
+      if (data) setItems(data);
+      if (reps) setReplies(reps);
+    })();
+    const ch = db
+      .channel('dinig-inbox')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'anonymous_feedback' }, (p) => {
+        const row = p.new as { id: string; content: string; category: string; created_at: string; status?: string };
+        setItems((prev) => [{ id: row.id, content: row.content, category: row.category, created_at: row.created_at, status: row.status || 'Open' }, ...prev].slice(0, 50));
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'anonymous_feedback_replies' }, (p) => {
+        setReplies((prev) => [...prev, p.new as (typeof prev)[number]]);
+      })
+      .subscribe();
+    return () => { void db.removeChannel(ch); };
+  }, []);
+
+  const reply = async (id: string) => {
+    const t = (drafts[id] || '').trim();
+    if (!t || busyId) return;
+    setBusyId(id); setErr('');
+    if (!supabase) {
+      setReplies((prev) => [...prev, { id: `local-${Date.now()}`, feedback_id: id, content: t, created_at: new Date().toISOString() }]);
+      setDrafts((d) => ({ ...d, [id]: '' }));
+      setBusyId('');
+      return;
+    }
+    const { error } = await supabase.from('anonymous_feedback_replies').insert({ feedback_id: id, content: t.slice(0, 500) });
+    setBusyId('');
+    if (error) { setErr('Could not send the reply. Try again.'); return; }
+    setDrafts((d) => ({ ...d, [id]: '' }));
+  };
+
+  const setStatus = async (id: string, status: string) => {
+    if (!supabase) { setItems((prev) => prev.map((s) => (s.id === id ? { ...s, status } : s))); return; }
+    const { error } = await supabase.from('anonymous_feedback').update({ status }).eq('id', id);
+    if (error) { setErr('Could not update the status. Try again.'); return; }
+    setItems((prev) => prev.map((s) => (s.id === id ? { ...s, status } : s)));
+  };
+
+  const shown = items
+    .filter((s) => catFilter === 'All' || s.category === catFilter)
+    .filter((s) => statusFilter === 'All' || (s.status || 'Open') === statusFilter);
+  const unreplied = items.filter((s) => !replies.some((r) => r.feedback_id === s.id) && (s.status || 'Open') !== 'Resolved').length;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col items-center gap-3 rounded-3xl p-6 text-center text-white sm:flex-row sm:text-left" style={{ background: 'linear-gradient(135deg,#A85A3C 0%,#BE6683 50%,#B8003F 80%,#5E0020 100%)' }}>
+        <ShieldCheck size={44} className="shrink-0" />
+        <div>
+          <h1 className="text-2xl font-extrabold">Suggestion Inbox</h1>
+          <p className="text-sm text-white/90">Read and answer anonymous employee suggestions. Every voice gets a response — even unnamed ones.</p>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat v={items.length} l="Total suggestions" />
+        <Stat v={unreplied} l="Awaiting reply" tone="a" />
+        <Stat v={replies.length} l="HR responses sent" tone="b" />
+        <Stat v="100%" l="Anonymous" tone="g" />
+      </div>
+      <Card>
+        <H>Employee suggestions</H>
+        <div className="flex flex-col gap-2 rounded-xl bg-slate-50 p-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Type</span>
+            {['All', 'Concern', 'Suggestion', 'Opinion', 'Appreciation'].map((t) => (
+              <button key={t} onClick={() => setCatFilter(t)} className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${catFilter === t ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'}`}>{t}</button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Status</span>
+            {['All', 'Open', 'In review', 'Resolved'].map((t) => (
+              <button
+                key={t}
+                onClick={() => setStatusFilter(t)}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${statusFilter === t ? 'text-white shadow' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'}`}
+                style={statusFilter === t && t !== 'All' ? { background: (STATUS_STYLE[t] || STATUS_STYLE.Open).bg } : statusFilter === t ? { background: '#0F172A' } : undefined}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
+        {err && <p role="alert" className="mt-2 text-xs font-semibold text-[#B8003F]">{err}</p>}
+        {shown.length === 0 && <p className="py-6 text-center text-sm text-slate-400">No suggestions here yet. They will appear the moment an employee sends one.</p>}
+        <div className="space-y-3">
+          {shown.map((s) => {
+            const st = STATUS_STYLE[s.status] || STATUS_STYLE.Open;
+            const repliesFor = replies.filter((r) => r.feedback_id === s.id);
+            return (
+              <div key={s.id} className="rounded-2xl border border-[#F0E2E4] bg-[#FFF9F5] p-3">
+                <div className="flex items-start gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-500"><User size={15} /></span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Chip tone="a">{s.category}</Chip>
+                      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ background: st.bg }}>
+                        <span className="h-1.5 w-1.5 rounded-full bg-white/80" />{st.label}
+                      </span>
+                      <span className="text-[11px] text-slate-400">· {new Date(s.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+                    </div>
+                    <p className="mt-1.5 break-words text-sm text-[#2B2B33]">{s.content}</p>
+                  </div>
+                </div>
+                {repliesFor.map((r) => (
+                  <div key={r.id} className="mt-2 rounded-lg border-l-4 border-[#16A34A] bg-white p-2 text-xs sm:ml-10">
+                    <div className="font-bold text-[#166534]">HR response{myName ? ` · ${myName}` : ''}</div>
+                    <div className="mt-0.5 break-words text-slate-600">{r.content}</div>
+                  </div>
+                ))}
+                <div className="mt-3 flex flex-col gap-2 border-t border-[#F0E2E4] pt-2.5 sm:flex-row sm:items-center">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-500">Mark as:</span>
+                    {(['Open', 'In review', 'Resolved'] as const).map((st2) => (
+                      <button
+                        key={st2}
+                        onClick={() => setStatus(s.id, st2)}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${s.status === st2 ? 'text-white shadow' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}
+                        style={s.status === st2 ? { background: (STATUS_STYLE[st2] || STATUS_STYLE.Open).bg } : undefined}
+                      >
+                        {STATUS_STYLE[st2]?.label || st2}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-1 items-center gap-2 sm:max-w-md sm:justify-end">
+                    <input
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 p-2 text-sm outline-none transition focus:border-[#B8003F] focus:ring-2 focus:ring-[#B8003F]/20"
+                      value={drafts[s.id] || ''}
+                      onChange={(e) => setDrafts((d) => ({ ...d, [s.id]: e.target.value }))}
+                      maxLength={500}
+                      placeholder="Write an HR response…"
+                      aria-label="HR response"
+                    />
+                    <Btn disabled={!(drafts[s.id] || '').trim() || busyId === s.id} onClick={() => reply(s.id)}>{busyId === s.id ? 'Sending…' : 'Reply'}</Btn>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function renderDash(id: string, role: Role): ReactNode {
+  switch (id) {
+    case 'central': return <MainDash />;
+    case 'announce': return <CommDash />;
+    case 'desk': return <FeedbackDash role={role} />;
+    case 'pulse': return <PulseDash />;
+    case 'plan': return <PlannerDash />;
+    case 'impact': return <ImpactDash />;
+    case 'lounge': return <LoungeDash />;
+    default: return <WallDash />;
+  }
+}
+
+function Stepper({ active, compact, onPick }: { active: number; compact?: boolean; onPick: (room: string) => void }) {
+  return (
+    <ol className={compact ? 'space-y-1' : 'space-y-2'}>
+      {CYCLE.map((c, i) => (
+        <li key={c.k}>
+          <button onClick={() => onPick(c.room)} className={`flex w-full items-center gap-2 rounded-xl text-left ${compact ? 'px-1 py-0.5' : 'bg-white px-3 py-2 shadow-sm'}`}>
+            <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold text-white ${i === active ? 'animate-pulse' : ''}`} style={{ background: i === active ? '#B8003F' : '#C9A9B4' }}>{i + 1}</span>
+            <span className="text-xs font-bold text-[#2B2B33]">{c.k}</span><span className="text-xs text-slate-500">{c.en}</span>
+          </button>
+        </li>
+      ))}
+      <li className="flex items-center gap-2 px-1 pt-1 text-[11px] font-semibold text-[#B8003F]"><Repeat size={14} />Continuous workplace improvement</li>
+    </ol>
+  );
+}
+
+export default function App() {
+  const [signedIn, setSignedIn] = useState('');
+  const [authReady, setAuthReady] = useState(false);
+  const [tab, setTab] = useState<Tab>('Home');
+  const [role, setRole] = useLocal<Role>('dinig.role', 'Coordinator');
+  const [states, setStates] = useState<Record<string, AgentState>>({});
+  const [selected, setSelected] = useState<string | null>(null);
+  const [kudosFor, setKudosFor] = useState<string | null>(null);
+  const [beans, setBeans] = useLocal<number>('dinig.beans', 400);
+  const [kudos, setKudos] = useLocal<Kudo[]>('dinig.kudos', KUDOS0);
+  const [ideas] = useLocal<Idea[]>('dinig.ideas', IDEAS0);
+  const [scrolls] = useLocal<Scroll[]>('dinig.scrolls', SCROLLS0);
+  const [toast, setToast] = useState('');
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [openRoom, setOpenRoom] = useState<string | null>(null);
+  const [sidebar, setSidebar] = useState(false);
+  const [roomsOpen, setRoomsOpen] = useState(true);
+  const [menu, setMenu] = useState(false);
+  const [mic, setMic] = useState(false);
+  const [cam, setCam] = useState(false);
+  const [share, setShare] = useState(false);
+  const [q, setQ] = useState('');
+  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const [chatDraft, setChatDraft] = useState('');
+  const [chatOpen, setChatOpen] = useState(true);
+  const chatEnd = useRef<HTMLDivElement>(null);
+  const [fly, setFly] = useState<{ k: number; n: number; x: number; y: number } | null>(null);
+  const [size, setSize] = useState({ w: 800, h: 500 });
+  const [step, setStep] = useState(0);
+  const office = useRef<OfficeHandle>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const timers = useRef<number[]>([]);
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  const locked = ROOMS.filter((r) => !r.roles.includes(role)).map((r) => r.id);
+  const say = useCallback((m: string) => {
+    setToast(m);
+    timers.current.push(window.setTimeout(() => setToast(''), 3200));
+  }, []);
+
+  useEffect(() => () => { timers.current.forEach((t) => window.clearTimeout(t)); }, []);
+  useEffect(() => { const t = window.setInterval(() => setStep((s) => (s + 1) % CYCLE.length), 2600); return () => window.clearInterval(t); }, []);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const upd = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    upd();
+    window.addEventListener('resize', upd);
+    return () => window.removeEventListener('resize', upd);
+  }, [tab]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpenRoom(null); setConfirm(null); setMenu(false); } };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  useEffect(() => {
+    const h = () => {
+      const others = COORDS.filter((c) => c.id !== ME);
+      const who = others[Math.floor(Math.random() * others.length)];
+      office.current?.send({ type: 'goRoom', id: who.id, room: 'desk', task: 'Reading a new feedback scroll', ms: 9000 });
+      say('Your feedback scroll was sent to Management.');
+      timers.current.push(window.setTimeout(() => {
+        say(`Response arrived: ${who.name} acknowledged your scroll.`);
+        office.current?.send({ type: 'task', id: who.id, task: 'Replying to feedback', ms: 6000 });
+      }, 7000));
+    };
+    window.addEventListener('dinig:feedback', h);
+    return () => window.removeEventListener('dinig:feedback', h);
+  }, [say]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    const db = supabase;
+    (async () => {
+      const { data } = await db.from('chat_messages').select('id, display_name, content, created_at').order('created_at', { ascending: true }).limit(50);
+      if (data) setChat(data as ChatMsg[]);
+    })();
+    const ch = db
+      .channel('dinig-chat')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, (p) => {
+        const row = p.new as ChatMsg;
+        setChat((prev) => [...prev.slice(-49), row]);
+        const who = COORDS.find((c) => c.name === row.display_name);
+        office.current?.send({ type: 'chat', id: who ? who.id : ME, text: row.content });
+      })
+      .subscribe();
+    return () => { void db.removeChannel(ch); };
+  }, []);
+
+  useEffect(() => {
+    if (chatOpen) chatEnd.current?.scrollIntoView({ block: 'end' });
+  }, [chat, chatOpen]);
+
+  const sendChat = () => {
+    const text = chatDraft.trim();
+    if (!text) return;
+    setChatDraft('');
+    office.current?.send({ type: 'chat', id: ME, text: text.slice(0, 120) });
+    if (!supabase) {
+      setChat((prev) => [...prev.slice(-49), { id: `local-${Date.now()}`, display_name: signedIn, content: text.slice(0, 200), created_at: new Date().toISOString() }]);
+      return;
+    }
+    void supabase.from('chat_messages').insert({ display_name: signedIn, content: text.slice(0, 200) });
+  };
+
+  const requestRoom = (id: string) => {
+    const r = ROOMS.find((x) => x.id === id);
+    if (!r) return;
+    if (locked.includes(id)) { say(`${r.name} is locked for ${ROLE_LABEL[role]}. Switch role in the user menu.`); return; }
+    setConfirm(id);
+  };
+  const enterRoom = (id: string) => {
+    setConfirm(null); setOpenRoom(id); setSelected(null);
+    office.current?.send({ type: 'goRoom', id: ME, room: id, ms: 12000 });
+  };
+  const counts = COORDS.reduce<Record<string, number>>((a, c) => { const s = states[c.id]?.status ?? 'idle'; a[s] = (a[s] ?? 0) + 1; return a; }, {});
+  const sel = COORDS.find((c) => c.id === selected);
+  const kfor = COORDS.find((c) => c.id === kudosFor);
+  const selPos = selected ? states[selected] : undefined;
+  const cardLeft = clamp((selPos?.sx ?? 200) - 128, 8, Math.max(8, size.w - 272));
+  const cardTop = (selPos?.sy ?? 200) - 220 < 8 ? clamp((selPos?.sy ?? 200) + 24, 8, Math.max(8, size.h - 260)) : (selPos?.sy ?? 200) - 220;
+  const me = COORDS.find((c) => c.id === ME);
+  const list = COORDS.filter((c) => c.name.toLowerCase().includes(q.toLowerCase()));
+
+  useEffect(() => {
+    (async () => {
+      if (hasSupabase && supabase) {
+        const { data } = await supabase.auth.getSession();
+        const uid = data.session?.user.id;
+        if (uid) {
+          const { data: prof } = await supabase.from('profiles').select('display_name').eq('id', uid).maybeSingle();
+          setSignedIn(prof?.display_name || data.session!.user.email?.split('@')[0] || 'Guest');
+        }
+        const { data: sub } = supabase.auth.onAuthStateChange((e) => {
+          if (e === 'SIGNED_OUT') setSignedIn('');
+        });
+        cleanupRef.current = () => sub.subscription.unsubscribe();
+      } else {
+        try { setSignedIn(localStorage.getItem('dinig.user') || ''); } catch { /* storage unavailable */ }
+      }
+      setAuthReady(true);
+    })();
+    return () => { cleanupRef.current?.(); };
+  }, []);
+
+  const enterApp = (name: string) => {
+    setSignedIn(name);
+    setTab('Home');
+    if (!hasSupabase) { try { localStorage.setItem('dinig.user', name); } catch { /* storage unavailable */ } }
+  };
+
+  if (!authReady) return null;
+  if (!signedIn) return <Landing onEnter={enterApp} />;
+
+  const sendKudos = (n: number, msg: string) => {
+    if (!kfor) return;
+    setBeans(beans - n);
+    setKudos([{ id: Date.now(), to: kfor.name, n, msg }, ...kudos]);
+    setFly({ k: Date.now(), n, x: selPos?.sx ?? 200, y: selPos?.sy ?? 200 });
+    timers.current.push(window.setTimeout(() => setFly(null), 1700));
+    setKudosFor(null);
+    say(`Sent ${n} kape beans to ${kfor.name}. Thank you!`);
+  };
+
+  const goTo = (g: Go) => {
+    if (g.person) { setTab('Virtual Office'); setSelected(g.person); return; }
+    if (g.room) { setTab('Virtual Office'); requestRoom(g.room); return; }
+    if (g.tab) setTab(g.tab as Tab);
+  };
+
+  const ctl = 'flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-[#2B2B33] shadow hover:bg-white';
+  const tog = (on: boolean) => `flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold shadow ${on ? 'bg-[#B8003F] text-white' : 'bg-white text-[#2B2B33]'}`;
+
+  return (
+    <div className="flex h-screen flex-col bg-[#FFF9F5] text-[#2B2B33]">
+      <style>{`@keyframes beanfly{0%{opacity:0;transform:translateY(0) scale(.8)}20%{opacity:1}100%{opacity:0;transform:translateY(-90px) scale(1.25)}}`}</style>
+
+      <header className="relative z-30 flex h-14 shrink-0 items-center gap-3 px-3 text-white" style={{ background: MAROON }}>
+        <button className="md:hidden" aria-label="Open menu" onClick={() => setSidebar(!sidebar)}><Menu size={22} /></button>
+        <button onClick={() => setTab('Home')} aria-label="Go to Home" className="flex items-center gap-2 text-left">
+          <Logo size={34} />
+          <div className="leading-none"><div className="text-lg font-extrabold tracking-tight">dinig</div><div className="text-[9px] uppercase tracking-widest text-white/60">rewilding minds</div></div>
+          <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold text-[#3A2200]" style={{ background: GRAD }}>Beta</span>
+        </button>
+        <nav className="ml-3 hidden flex-1 gap-1 overflow-x-auto md:flex" aria-label="Main">
+          {TABS.map((t) => (
+            <button key={t} onClick={() => setTab(t)} className={`nav-pill whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold ${tab === t ? 'bg-white text-[#5E0020] shadow-sm' : 'text-white/80 hover:bg-white/10'}`}>{t}</button>
+          ))}
+        </nav>
+        <select className="ml-auto rounded-lg bg-white/10 px-2 py-1 text-xs md:hidden" value={tab} onChange={(e) => setTab(e.target.value as Tab)} aria-label="Section">{TABS.map((t) => <option key={t} className="text-black">{t}</option>)}</select>
+        <div className="relative">
+          <button onClick={() => setMenu(!menu)} className="flex items-center gap-2 rounded-full bg-white/10 py-1 pl-1 pr-3 text-xs font-semibold hover:bg-white/20" aria-haspopup="menu" aria-expanded={menu}>
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-xs font-bold text-[#5E0020]">{signedIn ? initials(signedIn) : <User size={14} />}</span>
+            <span className="hidden sm:inline">{signedIn || ROLE_LABEL[role]}</span><ChevronDown size={14} />
+          </button>
+          {menu && (
+            <div role="menu" className="modal-in absolute right-0 top-11 w-60 rounded-2xl bg-white p-2 text-[#2B2B33] shadow-2xl ring-1 ring-black/5">
+              <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Switch role</div>
+              {(['Coordinator', 'Manager', 'Management'] as Role[]).map((r) => (
+                <button key={r} role="menuitem" onClick={() => { setRole(r); setMenu(false); say(`Role: ${ROLE_LABEL[r]}`); }} className={`w-full rounded-xl px-3 py-2 text-left text-sm transition-colors ${role === r ? 'bg-[#FFF1D6] font-bold' : 'hover:bg-slate-100'}`}>{ROLE_LABEL[r]}</button>
+              ))}
+              <div className="mt-1 border-t border-slate-100 pt-1">
+                <button role="menuitem" onClick={() => { setMenu(false); say('Signing out…'); if (hasSupabase && supabase) supabase.auth.signOut(); try { localStorage.removeItem('dinig.user'); } catch { /* storage unavailable */ } setSignedIn(''); }} className="w-full rounded-xl px-3 py-2 text-left text-sm font-bold text-[#B8003F] hover:bg-red-50">Log out</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </header>
+
+      <div className="relative flex min-h-0 flex-1">
+        <aside className={`${sidebar ? 'absolute inset-y-0 left-0 z-30 flex' : 'hidden'} w-[220px] shrink-0 flex-col border-r border-[#F0E2E4] bg-white md:static md:flex`}>
+          <button className="flex items-center gap-1 self-end rounded-lg px-2 pt-2 text-xs font-bold text-[#B8003F] md:hidden" onClick={() => setSidebar(false)} aria-label="Close menu"><X size={16} />Close</button>
+          <div className="flex items-center gap-2 border-b border-[#F0E2E4] p-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold text-white" style={{ background: '#B8003F' }}>{signedIn ? initials(signedIn) : <User size={18} />}</span>
+            <div><div className="text-sm font-bold">{signedIn} (you)</div><div className="text-[11px] text-slate-500">{ROLE_LABEL[role]}</div></div>
+          </div>
+          <div className="px-3 pt-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Public chats</div>
+          <div className="space-y-1 p-2">
+            {['Everyone', 'Nearby'].map((c) => <button key={c} onClick={() => say(`#${c} chat opened (simulated)`)} className="w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[#FFF6EE]"># {c}</button>)}
+          </div>
+          <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Online coworkers ({COORDS.length})</div>
+          <div className="relative px-3 pt-2"><Search size={14} className="absolute left-5 top-4 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search coworkers" className="w-full rounded-lg border border-slate-200 py-1.5 pl-7 pr-2 text-xs" /></div>
+          <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2">
+            {list.map((c) => (
+              <li key={c.id}>
+                <button onClick={() => { setTab('Virtual Office'); setSelected(c.id); setSidebar(false); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-[#FFF6EE]">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: STATUS_COLOR[states[c.id]?.status ?? 'idle'] }} />
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: c.color }}>{initials(c.name)}</span>
+                  <span className="text-sm">{c.name}</span>
+                  <span className="ml-auto truncate text-[10px] text-slate-400">{states[c.id]?.status ?? 'idle'}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="border-t border-[#F0E2E4] p-3 text-[10px] leading-snug text-slate-500">Made for remote HR Coordinators – because you also deserve to be heard.</p>
+        </aside>
+
+        {tab === 'Virtual Office' ? (
+          <section ref={stage} className="relative min-w-0 flex-1 overflow-hidden py-2 sm:py-3" aria-label="Virtual office">
+            <div className="relative h-[calc(100%-1rem)] min-w-0 flex-1 sm:h-[calc(100%-1.5rem)]">
+              <OfficeFrame ref={office} locked={locked} onSelect={(id) => { setSelected(id); if (!id) setKudosFor(null); }} onRoom={requestRoom} onStates={setStates} />
+            </div>
+
+            <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
+              {['working', 'walking', 'meeting', 'idle'].map((s) => (
+                <span key={s} className="rounded-full bg-white/90 px-2.5 py-1 shadow" style={{ color: STATUS_COLOR[s] }}>● {counts[s] ?? 0} {s}</span>
+              ))}
+            </div>
+
+            <div className="pointer-events-none absolute left-1/2 top-3 hidden -translate-x-1/2 gap-2 sm:flex" aria-label="Simulated video tiles">
+              {[['Aly', '#7B93D9'], ['Bea', '#8B5CF6'], ['Jon', '#F2A93B']].map(([n, c]) => (
+                <div key={n} className="flex h-16 w-24 flex-col items-center justify-center rounded-xl text-white shadow-lg ring-2 ring-white/70" style={{ background: `linear-gradient(135deg,${c},#5E0020)` }}>
+                  <span className="text-sm font-bold uppercase tracking-wide">{initials(n)}</span><span className="text-[10px] font-semibold">{n}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="absolute bottom-16 left-3 flex flex-col gap-2">
+              <button className={ctl} aria-label="Zoom in" onClick={() => office.current?.send({ type: 'cmd', cmd: 'zoomIn' })}><Plus size={16} /></button>
+              <button className={ctl} aria-label="Zoom out" onClick={() => office.current?.send({ type: 'cmd', cmd: 'zoomOut' })}><Minus size={16} /></button>
+              <button className={ctl} aria-label="Auto rotate" onClick={() => office.current?.send({ type: 'cmd', cmd: 'rotate' })}><RotateCw size={16} /></button>
+              <button className={ctl} aria-label="Toggle name labels" onClick={() => office.current?.send({ type: 'cmd', cmd: 'labels' })}><Tag size={16} /></button>
+            </div>
+
+            <div className="absolute bottom-3 left-3 z-20 flex max-h-[60%] w-56 flex-col overflow-hidden rounded-2xl bg-white/95 shadow-xl sm:w-64" aria-label="Everyone chat">
+              <button onClick={() => setChatOpen(!chatOpen)} className="flex items-center gap-1.5 px-3 py-2 text-left text-xs font-bold text-[#2B2B33]" aria-expanded={chatOpen}>
+                <MessageCircle size={14} className="text-[#B8003F]" /> # Everyone
+                <ChevronDown size={13} className={`ml-auto ${chatOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {chatOpen && (
+                <>
+                  <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-1">
+                    {chat.length === 0 && <li className="py-2 text-[11px] text-slate-400">Say hello to the team — messages pop up over your character.</li>}
+                    {chat.map((m) => (
+                      <li key={m.id} className="text-[11px] leading-snug">
+                        <b className="text-[#B8003F]">{m.display_name}</b>{' '}
+                        <span className="text-[#2B2B33]">{m.content}</span>
+                      </li>
+                    ))}
+                    <div ref={chatEnd} />
+                  </ul>
+                  <form
+                    className="flex items-center gap-1 border-t border-[#F0E2E4] p-2"
+                    onSubmit={(e) => { e.preventDefault(); sendChat(); }}
+                  >
+                    <input
+                      value={chatDraft}
+                      onChange={(e) => setChatDraft(e.target.value)}
+                      placeholder="Message everyone…"
+                      aria-label="Message everyone"
+                      maxLength={200}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-[#B8003F]"
+                    />
+                    <button type="submit" aria-label="Send" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white" style={{ background: '#B8003F' }}>
+                      <Send size={14} />
+                    </button>
+                  </form>
+                </>
+              )}
+            </div>
+
+            <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2 sm:left-1/2">
+              <button className={tog(mic)} onClick={() => { setMic(!mic); say(mic ? 'Muted (simulated)' : 'Unmuted (simulated)'); }}>{mic ? <Mic size={14} /> : <MicOff size={14} />}{mic ? 'Mute' : 'Unmute'}</button>
+              <button className={tog(cam)} onClick={() => { setCam(!cam); say(cam ? 'Camera off (simulated)' : 'Camera on (simulated)'); }}>{cam ? <Video size={14} /> : <VideoOff size={14} />}<span className="hidden sm:inline">{cam ? 'Deactivate camera' : 'Activate camera'}</span></button>
+              <button className={tog(share)} onClick={() => { setShare(!share); say(share ? 'Stopped sharing (simulated)' : 'Sharing screen (simulated)'); }}><ScreenShare size={14} /><span className="hidden sm:inline">Share screen</span></button>
+              <button className={tog(false)} onClick={() => { try { void stage.current?.requestFullscreen(); } catch { say('Fullscreen unavailable'); } }}><Maximize size={14} /><span className="hidden sm:inline">Fullscreen</span></button>
+            </div>
+
+            <div className="absolute right-3 top-3 w-60 max-w-[70vw]">
+              <button onClick={() => setRoomsOpen(!roomsOpen)} className="mb-2 ml-auto flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-bold shadow" aria-expanded={roomsOpen}>Rooms <ChevronDown size={14} className={roomsOpen ? 'rotate-180' : ''} /></button>
+              {roomsOpen && (
+                <div className="max-h-[calc(100vh-9rem)] overflow-y-auto rounded-2xl bg-white/95 p-2 shadow-xl">
+                  {ROOMS.map((r) => {
+                    const lk = locked.includes(r.id);
+                    return (
+                      <div key={r.id} className={`mb-1 flex items-center gap-2 rounded-xl p-2 ${lk ? 'bg-slate-100 opacity-70' : 'bg-[#FFF6EE]'}`}>
+                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-[#5E0020] shadow-sm">{lk ? <Lock size={16} /> : ROOM_ICON[r.id]}</span>
+                        <div className="min-w-0 flex-1"><div className="truncate text-xs font-bold">{r.name}</div><div className="truncate text-[10px] text-slate-500">{r.title}</div></div>
+                        <button onClick={() => requestRoom(r.id)} className="rounded-lg px-2 py-1 text-[11px] font-bold text-white" style={{ background: lk ? '#9CA3AF' : '#B8003F' }} aria-label={`Go to ${r.name}`}>{lk ? <Lock size={12} /> : 'Go to'}</button>
+                      </div>
+                    );
+                  })}
+                  <div className="mt-2 hidden rounded-xl bg-white p-2 md:block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">DINIG cycle</div><Stepper compact active={step} onPick={requestRoom} /></div>
+                </div>
+              )}
+            </div>
+
+            {sel && !kfor && (
+              <div className="absolute z-20" style={{ left: cardLeft, top: cardTop }}>
+                <ProfileCard c={sel} status={states[sel.id]?.status ?? 'idle'} task={states[sel.id]?.task ?? ''} onClose={() => setSelected(null)} onKudos={() => setKudosFor(sel.id)}
+                  onGoTo={() => { office.current?.send({ type: 'walkTo', id: ME, target: sel.id }); say(`Walking over to ${sel.name}…`); }}
+                  onChat={() => say(`Chat with ${sel.name} opened (simulated)`)} />
+              </div>
+            )}
+            {kfor && (
+              <div className="absolute z-20" style={{ left: cardLeft, top: cardTop }}>
+                <KudosCard name={kfor.name} beans={beans} onSend={sendKudos} onClose={() => setKudosFor(null)} />
+              </div>
+            )}
+            {fly && <div key={fly.k} className="pointer-events-none absolute z-30 rounded-full bg-[#00C875] px-3 py-1 text-sm font-extrabold text-white shadow-lg" style={{ left: fly.x - 30, top: fly.y - 30, animation: 'beanfly 1.6s ease-out forwards' }}>+{fly.n}</div>}
+          </section>
+        ) : (
+          <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
+            <div key={tab} className="tab-panel mx-auto max-w-6xl space-y-4">
+              {tab === 'Home' && <HomeDashboard name={signedIn} roleLabel={ROLE_LABEL[role]} kudos={kudos} onGo={goTo} />}
+              {tab === 'Overview' && (
+                <>
+                  <div className="flex flex-col items-center gap-3 rounded-3xl p-8 text-center text-white md:flex-row md:text-left" style={{ background: 'linear-gradient(135deg,#A85A3C 0%,#BE6683 50%,#B8003F 80%,#5E0020 100%)' }}>
+                    <Logo size={84} />
+                    <div><h1 className="text-3xl font-extrabold">DINIG – Digital Interaction Network for Inclusive Growth</h1>
+                      <p className="mt-1 text-white/90">Bridging Gaps, Building Connections. “Dinig” means listening.</p>
+                      <p className="mt-2 text-sm italic text-white/80">The people responsible for making employees feel heard also deserve to be heard.</p>
+                      <Btn className="mt-3" onClick={() => setTab('Virtual Office')}>Enter the virtual office</Btn></div>
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <div className="grid gap-3 sm:grid-cols-2 md:col-span-2">
+                      {CYCLE.map((c, i) => (
+                        <button key={c.k} onClick={() => { setTab('Virtual Office'); requestRoom(c.room); }} className={`card-lift rounded-2xl border bg-white p-4 text-left shadow-sm ${i === step ? 'border-[#B8003F]' : 'border-[#F0E2E4]'}`}>
+                          <div className="text-xs font-bold text-[#B8003F]">{i + 1}. {c.k}</div><div className="text-lg font-extrabold">{c.en}</div><p className="text-xs text-slate-500">{c.d}</p>
+                        </button>
+                      ))}
+                    </div>
+                    <Card><H>DINIG cycle</H><Stepper active={step} onPick={(r) => { setTab('Virtual Office'); requestRoom(r); }} /></Card>
+                  </div>
+                  <AnonymousFeedbackBox />
+
+                </>
+              )}
+              {tab === 'People' && (
+                <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+                  {COORDS.map((c) => (
+                    <button key={c.id} onClick={() => { setTab('Virtual Office'); setSelected(c.id); }} className="card-lift flex items-center gap-3 rounded-2xl border border-[#F0E2E4] bg-white p-4 text-left shadow-sm">
+                      <span className="flex h-12 w-12 items-center justify-center rounded-full text-sm font-bold text-white" style={{ background: c.color }}>{initials(c.name)}</span>
+                      <span><div className="font-bold">{c.name}</div><div className="text-xs text-slate-500">{c.role}</div><span className="mt-1 inline-block rounded-md px-2 py-0.5 text-[10px] font-bold text-white" style={{ background: c.teamColor }}>{c.team}</span></span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {tab === 'Team' && (
+                <div className="space-y-4">
+                  {Array.from(new Set(COORDS.map((c) => c.team))).map((t) => {
+                    const m = COORDS.filter((c) => c.team === t);
+                    return (
+                      <div key={t} className="overflow-hidden rounded-2xl border border-[#F0E2E4] bg-white shadow-sm">
+                        <div className="px-4 py-2 text-sm font-extrabold text-white" style={{ background: m[0].teamColor }}>{t} · {m.length}</div>
+                        {m.map((c) => (
+                          <div key={c.id} className="flex items-center justify-between border-t border-[#F6EDEF] px-4 py-2 text-sm">
+                            <span className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: c.color }}>{initials(c.name)}</span>{c.name}</span>
+                            <span className="rounded-md px-2.5 py-0.5 text-[11px] font-bold text-white" style={{ background: STATUS_COLOR[states[c.id]?.status ?? 'idle'] }}>{states[c.id]?.status ?? 'idle'}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {tab === 'Kudos' && (
+                <>
+                  <div className="grid grid-cols-2 gap-3"><Stat v={beans} l="Kape beans left to give" tone="a" /><Stat v={kudos.length} l="Kudos sent" /></div>
+                  <Card><H>Kudos feed</H>
+                    {kudos.map((k) => <div key={k.id} className="mb-2 flex items-center justify-between gap-2 border-b border-[#F6EDEF] pb-2 text-sm"><span><b>{k.to}</b> · {k.msg}</span><Chip tone="g">+{k.n}</Chip></div>)}
+                    <p className="text-xs text-slate-400">Send new kudos by clicking a coworker in the Virtual Office.</p></Card>
+                </>
+              )}
+              {tab === 'Insights' && (
+                <>
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-4"><Stat v="68" l="Engagement index" /><Stat v="72%" l="Comprehension" tone="a" /><Stat v={scrolls.length} l="My feedback scrolls" tone="b" /><Stat v="86%" l="HR support" /></div>
+                  <Card><div className="flex items-center gap-4"><Gauge v={68} /><div className="flex-1"><Bar l="Sense of belonging" v={58} tone="a" /><Bar l="Social interaction" v={42} tone="a" /><Bar l="HR support" v={86} tone="g" /></div></div>
+                    <Btn className="mt-3" onClick={() => { setTab('Virtual Office'); requestRoom('pulse'); }}>Open Pulse Lab</Btn></Card>
+                  <p className="text-[11px] text-slate-400">Conceptual dashboard using sample data.</p>
+                </>
+              )}
+              {tab === 'Programs' && (
+                <>
+                  <div className="overflow-hidden rounded-2xl border border-[#F0E2E4] bg-white shadow-sm">
+                    <div className="px-4 py-2 text-sm font-extrabold text-white" style={{ background: '#B8003F' }}>Engagement programs board</div>
+                    {ideas.map((i) => (
+                      <div key={i.id} className="flex items-center justify-between border-t border-[#F6EDEF] px-4 py-2 text-sm"><span>{i.t}</span>
+                        <span className="flex items-center gap-2"><span className="text-xs text-slate-500">▲ {i.votes}</span><Chip tone={i.status === 'Proposed' ? 'a' : i.status === 'Approved' ? 'b' : 'g'}>{i.status}</Chip></span></div>
+                    ))}
+                  </div>
+                  <Card><H>Feedback pipeline</H><div className="flex flex-wrap gap-2">{STAGES.map((s, i) => <Chip key={s} tone={i < 3 ? 'a' : i < 5 ? 'b' : 'g'}>{s}</Chip>)}</div>
+                    <Btn className="mt-3" onClick={() => { setTab('Virtual Office'); requestRoom('plan'); }}>Open Planning Room</Btn></Card>
+                </>
+              )}
+              {tab === 'Suggestion Inbox' && <SuggestionInbox myName={signedIn} />}
+              <PublicFooter compact />
+            </div>
+          </main>
+        )}
+
+        {openRoom && (
+          <>
+          <div className="absolute inset-0 z-30 bg-black/20 md:hidden" onClick={() => setOpenRoom(null)} />
+          <div className="drawer-in absolute inset-y-0 right-0 z-40 flex w-full flex-col bg-[#FFF9F5] shadow-2xl md:w-[560px]" role="dialog" aria-modal="true" aria-label="Room dashboard">
+            <div className="flex items-center gap-3 border-b border-[#F0E2E4] bg-white p-3">
+              <button onClick={() => setOpenRoom(null)} className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-white" style={{ background: '#B8003F' }}><ArrowLeft size={14} />Back to office</button>
+              <div className="min-w-0 flex-1"><div className="flex items-center gap-2 truncate text-sm font-extrabold"><span className="text-[#5E0020]">{ROOM_ICON[openRoom] ?? <Building2 size={16} />}</span>{ROOMS.find((r) => r.id === openRoom)?.name}</div><div className="truncate text-[11px] text-slate-500">{ROLE_LABEL[role]}</div></div>
+              <button onClick={() => setOpenRoom(null)} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X size={18} /></button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">{renderDash(openRoom, role)}</div>
+          </div>
+          </>
+        )}
+
+        {confirm && (
+          <div className="modal-in absolute inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
+            <div className="w-72 rounded-2xl bg-white p-5 text-center shadow-2xl">
+              <div className="flex justify-center text-3xl text-[#5E0020]">{ROOM_ICON[confirm] ?? <Building2 size={28} />}</div>
+              <div className="mt-2 text-lg font-extrabold">Enter {ROOMS.find((r) => r.id === confirm)?.name}?</div>
+              <p className="text-xs text-slate-500">{ROOMS.find((r) => r.id === confirm)?.title}</p>
+              <div className="mt-4 flex gap-2"><button className="flex-1 rounded-xl bg-slate-100 py-2 text-sm font-bold" onClick={() => setConfirm(null)}>Not now</button><Btn className="flex-1 !py-2 !text-sm" onClick={() => enterRoom(confirm)}>Enter</Btn></div>
+            </div>
+          </div>
+        )}
+
+        {toast && <div role="status" className="toast-in pointer-events-none absolute bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-xl" style={{ background: MAROON }}>{toast}</div>}
+      </div>
+    </div>
+  );
+}

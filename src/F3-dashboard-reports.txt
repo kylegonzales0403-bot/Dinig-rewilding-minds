@@ -1,0 +1,157 @@
+=== FILE: src/components/RoleDashboard.tsx ===
+import { useState } from 'react';
+import { AlertTriangle, ArrowRight, CalendarClock, Inbox, ShieldAlert } from 'lucide-react';
+import type { Role } from '@/data/dinig';
+import { PRIMARY, GHOST, isHr } from '@/data/engage';
+import { Panel, Seg } from '@/components/insights/Kit';
+import { PageHead } from '@/components/insights/Viz';
+import { RESPONSE_TARGET_H, ESCALATE_DAYS, feedbackState, rootCause, useEngagement } from '@/lib/engagement';
+import type { Go } from '@/components/HomeDashboard';
+
+const Kpi = ({ l, v, s, c = '#B8003F' }: { l: string; v: string; s?: string; c?: string }) => (
+  <div className="glass-tile p-4"><div className="text-[11px] font-semibold text-neutral-600">{l}</div><div className="mt-1 text-3xl font-semibold tracking-tight" style={{ color: c }}>{v}</div>{s && <div className="mt-0.5 text-[11px] text-neutral-500">{s}</div>}</div>
+);
+const Bar = ({ l, n, max, c }: { l: string; n: number; max: number; c: string }) => (
+  <li className="flex items-center gap-2 text-xs"><span className="w-40 shrink-0 truncate text-neutral-700">{l}</span><span className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-200"><i className="block h-full rounded-full" style={{ width: `${max ? (n / max) * 100 : 0}%`, background: c }} /></span><b className="w-6 text-right tabular-nums">{n}</b></li>
+);
+
+/** Dual-view dashboard: HR is the middleman. Management sees the big picture, the HR Coordinator sees what to act on. */
+export default function RoleDashboard({ name, role, onGo }: { name: string; role: Role; onGo: (g: Go) => void }) {
+  const e = useEngagement(role);
+  const [mgrView, setMgrView] = useState<'HR Coordinator' | 'Management'>('HR Coordinator');
+  const view = role === 'Management' ? 'Management' : role === 'Coordinator' ? 'HR Coordinator' : mgrView;
+  const pending = e.items.filter((s) => s.status !== 'Resolved');
+  const states = e.items.map((s) => ({ s, f: feedbackState(s, e.replies) }));
+  const esc = states.filter((x) => x.f.escalated);
+  const hrs = states.map((x) => x.f.responseHours).filter((h): h is number => h != null);
+  const avg = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : 0;
+  const onTime = hrs.length ? Math.round((hrs.filter((h) => h <= RESPONSE_TARGET_H).length / hrs.length) * 100) : 0;
+  const cats = ['Concern', 'Suggestion', 'Opinion', 'Appreciation'].map((c) => ({ c, n: e.items.filter((s) => s.category === c).length }));
+  const roots = Object.entries(e.items.filter((s) => s.category === 'Concern').reduce<Record<string, number>>((a, s) => { const k = rootCause(s.content); return { ...a, [k]: (a[k] || 0) + 1 }; }, {})).sort((a, b) => b[1] - a[1]);
+  const pos = cats[3].n, neg = cats[0].n, tot = e.items.length || 1;
+  const sentiment = Math.round(50 + (50 * (pos - neg)) / tot);
+  const riskScore = esc.length * 20 + pending.filter((s) => s.category === 'Concern').length * 8 + (100 - e.index.score) * 0.5;
+  const risk = riskScore < 30 ? 'Low' : riskScore < 60 ? 'Medium' : 'High';
+  const noReply = states.filter((x) => !x.f.replied && x.s.status !== 'Resolved');
+  const idx = e.index;
+  return (
+    <div className="space-y-4">
+      <PageHead title={view === 'Management' ? 'Management dashboard' : 'HR Coordinator dashboard'}
+        sub={view === 'Management' ? 'The big picture: sentiment, risk and grievances that reached you.' : `Hello ${name.split(' ')[0]}. What needs your action today.`}
+        right={role === 'Manager' ? <Seg label="Dashboard view" value={mgrView} onChange={setMgrView} options={[{ v: 'HR Coordinator', l: 'HR view' }, { v: 'Management', l: 'Management view' }]} /> : undefined} />
+      {!e.live && <p className="rounded-lg bg-white/70 px-3 py-1.5 text-xs text-neutral-700">Sample data. Connect Supabase to see live numbers.</p>}
+      <div className="grid gap-3 lg:grid-cols-4">
+        <div className="glass-tile ruby p-5 lg:col-span-2">
+          <div className="text-[11px] font-semibold text-white/80">Remote Engagement Index</div>
+          <div className="mt-1 text-5xl font-semibold tracking-tight text-white">{idx.hasData ? idx.score : '--'}<span className="text-xl text-white/70">/100</span></div>
+          <ul className="mt-3 space-y-1 text-[11px] text-white/90">{idx.parts.map((p) => <li key={p.key} className="flex justify-between gap-2"><span>{p.label} ({Math.round(p.weight * 100)}%)</span><b>{p.pct == null ? 'no data' : `${p.pct}%`}</b></li>)}</ul>
+          <p className="mt-2 text-[10px] text-white/70">Output signals only. Online time is never counted.</p>
+        </div>
+        {view === 'Management' ? (<>
+          <Kpi l="Overall sentiment" v={`${sentiment}`} s="Appreciation vs concerns, 0 to 100" c="#10B981" />
+          <Kpi l="Turnover risk indicator" v={risk} s="From open concerns, escalations, engagement" c={risk === 'High' ? '#F43F5E' : risk === 'Medium' ? '#F59E0B' : '#10B981'} />
+        </>) : (<>
+          <Kpi l="Avg response time" v={`${avg}h`} s={`${onTime}% within ${RESPONSE_TARGET_H}h target`} />
+          <Kpi l="Pending concerns" v={String(pending.length)} s={`${noReply.length} with no reply yet`} c="#F59E0B" />
+        </>)}
+      </div>
+      {view === 'Management' ? (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Panel title="Grievance summary" hint="What employees raised">
+            <ul className="space-y-2">{cats.map((x) => <Bar key={x.c} l={x.c} n={x.n} max={Math.max(...cats.map((y) => y.n), 1)} c="#B8003F" />)}</ul>
+          </Panel>
+          <Panel title="Why are concerns raised?" hint="Root cause from the wording of concerns">
+            <ul className="space-y-2">{roots.map(([k, n]) => <Bar key={k} l={k} n={n} max={roots[0][1]} c="#8B5CF6" />)}{!roots.length && <li className="text-sm text-neutral-500">No concerns yet.</li>}</ul>
+          </Panel>
+          <Panel className="lg:col-span-2" title={`Escalated to you (${esc.length})`} hint={`Unresolved after ${ESCALATE_DAYS} days`}>
+            <ul className="space-y-1.5">{esc.map(({ s, f }) => <li key={s.id} className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-sm"><ShieldAlert size={15} className="mt-0.5 shrink-0 text-rose-600" /><span className="min-w-0 flex-1 break-words">{s.content}<i className="ml-1 text-[11px] text-neutral-500">· {Math.floor(f.ageDays)} days · {s.status}</i></span></li>)}{!esc.length && <li className="text-sm text-neutral-500">Nothing escalated. HR is on top of it.</li>}</ul>
+          </Panel>
+        </div>
+      ) : (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Panel title="My action list" hint="Do these first">
+            <ul className="space-y-1.5 text-sm">
+              <li className="flex items-center gap-2"><Inbox size={14} className="text-[#B8003F]" /><span className="flex-1"><b>{noReply.length}</b> suggestion{noReply.length === 1 ? '' : 's'} waiting for a reply</span><button className={GHOST} onClick={() => onGo({ tab: 'Suggestion Inbox' })}>Open</button></li>
+              <li className="flex items-center gap-2"><CalendarClock size={14} className="text-[#B8003F]" /><span className="flex-1"><b>{e.inv.filter((i) => i.status === 'Pending').length}</b> Lakad-Usap invite(s) pending</span><button className={GHOST} onClick={() => onGo({ tab: 'Connect' })}>Schedule</button></li>
+              <li className="flex items-center gap-2"><AlertTriangle size={14} className="text-amber-600" /><span className="flex-1"><b>{e.missed.length}</b> teammate(s) with unmet weekly goals</span><button className={GHOST} onClick={() => onGo({ tab: 'Connect' })}>Review</button></li>
+              <li className="flex items-center gap-2"><ShieldAlert size={14} className="text-rose-600" /><span className="flex-1"><b>{esc.length}</b> concern(s) will go or went to Management</span></li>
+            </ul>
+          </Panel>
+          <Panel title="Response time tracker" hint={`Target: reply within ${RESPONSE_TARGET_H} hours`}>
+            <ul className="space-y-1.5">{states.filter((x) => x.s.status !== 'Resolved').slice(0, 5).map(({ s, f }) => (
+              <li key={s.id} className="flex items-center gap-2 text-xs"><span className={`h-2 w-2 rounded-full ${f.replied ? 'bg-emerald-500' : f.ageDays * 24 > RESPONSE_TARGET_H ? 'bg-rose-500' : 'bg-amber-500'}`} /><span className="min-w-0 flex-1 truncate">{s.content}</span><b className="tabular-nums">{f.replied ? `${Math.round(f.responseHours || 0)}h` : `${Math.floor(f.ageDays * 24)}h waiting`}</b></li>
+            ))}{!pending.length && <li className="text-sm text-neutral-500">No pending concerns.</li>}</ul>
+            {isHr(role) && <button className={`${PRIMARY} mt-3`} onClick={() => onGo({ tab: 'Reports' })}>Generate report <ArrowRight size={12} /></button>}
+          </Panel>
+        </div>
+      )}
+    </div>
+  );
+}
+=== END OF FILE: src/components/RoleDashboard.tsx ===
+
+=== FILE: src/components/ReportsHub.tsx ===
+import { useMemo, useState } from 'react';
+import { Download, FileText, Printer } from 'lucide-react';
+import type { Role } from '@/data/dinig';
+import { GHOST, PRIMARY } from '@/data/engage';
+import { Panel, Seg } from '@/components/insights/Kit';
+import { PageHead } from '@/components/insights/Viz';
+import { ESCALATE_DAYS, RESPONSE_TARGET_H, feedbackState, rootCause, useEngagement } from '@/lib/engagement';
+
+const TYPES = ['Summary', 'Feedback status', 'Response times', 'Engagement', 'Root cause'] as const;
+type RType = (typeof TYPES)[number];
+
+/** Report generation: one-page summary, PDF (browser print to PDF) and CSV for the selected report. */
+export default function ReportsHub({ role, name }: { role: Role; name: string }) {
+  const e = useEngagement(role);
+  const [type, setType] = useState<RType>('Summary');
+  const [days, setDays] = useState<number>(30);
+  const rep = useMemo(() => {
+    const items = e.items.filter((s) => Date.now() - +new Date(s.created_at) <= days * 864e5);
+    const st = items.map((s) => ({ s, f: feedbackState(s, e.replies) }));
+    const hrs = st.map((x) => x.f.responseHours).filter((h): h is number => h != null);
+    const avg = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : 0;
+    const count = (k: (s: (typeof items)[number]) => string) => Object.entries(items.reduce<Record<string, number>>((a, s) => ({ ...a, [k(s)]: (a[k(s)] || 0) + 1 }), {}));
+    const kpis: [string, string][] = [['Suggestions received', String(items.length)], ['Resolved', String(items.filter((s) => s.status === 'Resolved').length)], ['Avg response time', `${avg}h (target ${RESPONSE_TARGET_H}h)`], [`Escalated (${ESCALATE_DAYS}+ days)`, String(st.filter((x) => x.f.escalated).length)], ['Engagement index', e.index.hasData ? `${e.index.score}/100` : 'no data']];
+    const status = { head: ['Status', 'Category', 'Submitted', 'Age (days)'], rows: st.map(({ s, f }) => [s.status, s.category, s.created_at.slice(0, 10), Math.floor(f.ageDays)]) };
+    const resp = { head: ['Category', 'Status', 'Response hours', 'Escalated'], rows: st.map(({ s, f }) => [s.category, s.status, f.responseHours == null ? 'no reply' : Math.round(f.responseHours), f.escalated ? 'yes' : 'no']) };
+    const eng = { head: ['Signal', 'Weight', 'Result'], rows: e.index.parts.map((p) => [p.label, `${Math.round(p.weight * 100)}%`, p.pct == null ? 'no data' : `${p.pct}%`]) };
+    const root = { head: ['Root cause (concerns)', 'Count'], rows: count((s) => (s.category === 'Concern' ? rootCause(s.content) : '')).filter(([k]) => k).sort((a, b) => b[1] - a[1]) };
+    const table = type === 'Feedback status' ? status : type === 'Response times' ? resp : type === 'Engagement' ? eng : root;
+    return { kpis, table, summaryTables: [status, eng, root] };
+  }, [e.items, e.replies, e.index, days, type]);
+  const csv = () => {
+    const q = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
+    const body = [rep.table.head, ...rep.table.rows].map((r) => r.map(q).join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type: 'text/csv' }));
+    a.download = `dinig-${type.toLowerCase().replace(/ /g, '-')}-${days}d.csv`; a.click(); URL.revokeObjectURL(a.href);
+  };
+  const Tbl = ({ head, rows }: { head: string[]; rows: (string | number)[][] }) => (
+    <table className="mt-2 w-full border-collapse text-left text-xs"><thead><tr>{head.map((h) => <th key={h} className="border-b border-neutral-300 py-1 pr-3 font-semibold">{h}</th>)}</tr></thead>
+      <tbody>{rows.slice(0, 25).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="border-b border-neutral-100 py-1 pr-3">{c}</td>)}</tr>)}{!rows.length && <tr><td className="py-2 text-neutral-500" colSpan={head.length}>No data in this period.</td></tr>}</tbody></table>
+  );
+  return (
+    <div className="space-y-4">
+      <style>{`@media print{body *{visibility:hidden}#report-sheet,#report-sheet *{visibility:visible}#report-sheet{position:absolute;left:0;top:0;width:100%;background:#fff;color:#000;padding:24px}}`}</style>
+      <PageHead title="Reports" sub="Answer management's questions, such as why people raise concerns and how fast HR responds." />
+      <Panel title="Generate" hint="Pick a report and period, then download">
+        <div className="flex flex-wrap items-center gap-2">
+          <Seg label="Report" value={type} onChange={setType} options={TYPES.map((v) => ({ v, l: v }))} />
+          <Seg label="Period" value={days} onChange={setDays} options={[{ v: 7, l: '7D' }, { v: 30, l: '30D' }, { v: 90, l: '90D' }]} />
+          <button className={PRIMARY} onClick={() => window.print()}><Printer size={13} />Download PDF</button>
+          {type !== 'Summary' && <button className={GHOST} onClick={csv}><Download size={13} />Download CSV</button>}
+        </div>
+        <p className="mt-2 text-[11px] text-neutral-500">PDF: choose "Save as PDF" in the print window. CSV: the table of the selected report. Summary is the one-page overview.</p>
+      </Panel>
+      <section id="report-sheet" className="glass-tile p-5">
+        <div className="flex items-center gap-2 text-neutral-900"><FileText size={18} /><h2 className="text-lg font-semibold">DINIG {type} report</h2></div>
+        <p className="text-[11px] text-neutral-500">Last {days} days · prepared by {name} · {new Date().toLocaleDateString()} {e.live ? '' : '· sample data'}</p>
+        <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">{rep.kpis.map(([k, v]) => <div key={k} className="rounded-lg bg-white/70 p-2"><dt className="text-[10px] text-neutral-500">{k}</dt><dd className="text-sm font-semibold text-neutral-900">{v}</dd></div>)}</dl>
+        {type === 'Summary' ? ['Feedback status', 'Engagement', 'Root cause of grievances'].map((h, i) => <div key={h} className="mt-4"><h3 className="text-sm font-semibold">{h}</h3><Tbl {...(rep.summaryTables[i] as { head: string[]; rows: (string | number)[][] })} /></div>) : <Tbl {...(rep.table as { head: string[]; rows: (string | number)[][] })} />}
+      </section>
+    </div>
+  );
+}
+=== END OF FILE: src/components/ReportsHub.tsx ===
+

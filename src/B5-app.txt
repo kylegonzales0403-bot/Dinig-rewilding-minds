@@ -1,0 +1,381 @@
+=== FILE: src/App.tsx ===
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Menu, Search, Mic, MicOff, Video, VideoOff, ScreenShare, Maximize, Plus, Minus, RotateCw, Tag, Lock, X, ArrowLeft, Repeat, ChevronDown } from 'lucide-react';
+import OfficeFrame from './components/OfficeFrame';
+import type { OfficeHandle, AgentState } from './components/OfficeFrame';
+import { Logo, ProfileCard, KudosCard, Card, H, Stat, Bar, Chip, Gauge, Btn, GRAD } from './components/OfficeCards';
+import { MainDash, CommDash, FeedbackDash, PulseDash } from './components/DashA';
+import { PlannerDash, ImpactDash, LoungeDash, WallDash } from './components/DashB';
+import { COORDS, ROOMS, CYCLE, KUDOS0, SCROLLS0, IDEAS0, STAGES, ME, useLocal } from './data/dinig';
+import type { Role, Kudo, Idea, Scroll } from './data/dinig';
+
+type Tab = 'Overview' | 'People' | 'Team' | 'Kudos' | 'Virtual Office' | 'Insights' | 'Programs';
+const TABS: Tab[] = ['Overview', 'People', 'Team', 'Kudos', 'Virtual Office', 'Insights', 'Programs'];
+const ROLE_LABEL: Record<Role, string> = { Coordinator: 'HR Coordinator', Manager: 'HR Manager / Supervisor', Management: 'Management' };
+const STATUS_COLOR: Record<string, string> = { working: '#00C875', idle: '#FDAB3D', meeting: '#8B5CF6', walking: '#38BDF8' };
+const MAROON = '#5E0020';
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+function renderDash(id: string, role: Role): ReactNode {
+  switch (id) {
+    case 'central': return <MainDash />;
+    case 'announce': return <CommDash />;
+    case 'desk': return <FeedbackDash role={role} />;
+    case 'pulse': return <PulseDash />;
+    case 'plan': return <PlannerDash />;
+    case 'impact': return <ImpactDash />;
+    case 'lounge': return <LoungeDash />;
+    default: return <WallDash />;
+  }
+}
+
+function Stepper({ active, compact, onPick }: { active: number; compact?: boolean; onPick: (room: string) => void }) {
+  return (
+    <ol className={compact ? 'space-y-1' : 'space-y-2'}>
+      {CYCLE.map((c, i) => (
+        <li key={c.k}>
+          <button onClick={() => onPick(c.room)} className={`flex w-full items-center gap-2 rounded-xl text-left ${compact ? 'px-1 py-0.5' : 'bg-white px-3 py-2 shadow-sm'}`}>
+            <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold text-white ${i === active ? 'animate-pulse' : ''}`} style={{ background: i === active ? '#B8003F' : '#C9A9B4' }}>{i + 1}</span>
+            <span className="text-xs font-bold text-[#2B2B33]">{c.k}</span><span className="text-xs text-slate-500">{c.en}</span>
+          </button>
+        </li>
+      ))}
+      <li className="flex items-center gap-2 px-1 pt-1 text-[11px] font-semibold text-[#B8003F]"><Repeat size={14} />Continuous workplace improvement</li>
+    </ol>
+  );
+}
+
+export default function App() {
+  const [tab, setTab] = useState<Tab>('Virtual Office');
+  const [role, setRole] = useLocal<Role>('dinig.role', 'Coordinator');
+  const [states, setStates] = useState<Record<string, AgentState>>({});
+  const [selected, setSelected] = useState<string | null>(null);
+  const [kudosFor, setKudosFor] = useState<string | null>(null);
+  const [beans, setBeans] = useLocal<number>('dinig.beans', 400);
+  const [kudos, setKudos] = useLocal<Kudo[]>('dinig.kudos', KUDOS0);
+  const [ideas] = useLocal<Idea[]>('dinig.ideas', IDEAS0);
+  const [scrolls] = useLocal<Scroll[]>('dinig.scrolls', SCROLLS0);
+  const [toast, setToast] = useState('');
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [openRoom, setOpenRoom] = useState<string | null>(null);
+  const [sidebar, setSidebar] = useState(false);
+  const [roomsOpen, setRoomsOpen] = useState(true);
+  const [menu, setMenu] = useState(false);
+  const [mic, setMic] = useState(false);
+  const [cam, setCam] = useState(false);
+  const [share, setShare] = useState(false);
+  const [q, setQ] = useState('');
+  const [fly, setFly] = useState<{ k: number; n: number; x: number; y: number } | null>(null);
+  const [size, setSize] = useState({ w: 800, h: 500 });
+  const [step, setStep] = useState(0);
+  const office = useRef<OfficeHandle>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const timers = useRef<number[]>([]);
+
+  const locked = ROOMS.filter((r) => !r.roles.includes(role)).map((r) => r.id);
+  const say = useCallback((m: string) => {
+    setToast(m);
+    timers.current.push(window.setTimeout(() => setToast(''), 3200));
+  }, []);
+
+  useEffect(() => () => { timers.current.forEach((t) => window.clearTimeout(t)); }, []);
+  useEffect(() => { const t = window.setInterval(() => setStep((s) => (s + 1) % CYCLE.length), 2600); return () => window.clearInterval(t); }, []);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const upd = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    upd();
+    window.addEventListener('resize', upd);
+    return () => window.removeEventListener('resize', upd);
+  }, [tab]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpenRoom(null); setConfirm(null); setMenu(false); } };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  useEffect(() => {
+    const h = () => {
+      const others = COORDS.filter((c) => c.id !== ME);
+      const who = others[Math.floor(Math.random() * others.length)];
+      office.current?.send({ type: 'goRoom', id: who.id, room: 'desk', task: 'Reading a new feedback scroll', ms: 9000 });
+      say('Your feedback scroll was sent to Management.');
+      timers.current.push(window.setTimeout(() => {
+        say(`Response arrived: ${who.name} acknowledged your scroll.`);
+        office.current?.send({ type: 'task', id: who.id, task: 'Replying to feedback', ms: 6000 });
+      }, 7000));
+    };
+    window.addEventListener('dinig:feedback', h);
+    return () => window.removeEventListener('dinig:feedback', h);
+  }, [say]);
+
+  const requestRoom = (id: string) => {
+    const r = ROOMS.find((x) => x.id === id);
+    if (!r) return;
+    if (locked.includes(id)) { say(`${r.name} is locked for ${ROLE_LABEL[role]}. Switch role in the user menu.`); return; }
+    setConfirm(id);
+  };
+  const enterRoom = (id: string) => {
+    setConfirm(null); setOpenRoom(id); setSelected(null);
+    office.current?.send({ type: 'goRoom', id: ME, room: id, ms: 12000 });
+  };
+  const counts = COORDS.reduce<Record<string, number>>((a, c) => { const s = states[c.id]?.status ?? 'idle'; a[s] = (a[s] ?? 0) + 1; return a; }, {});
+  const sel = COORDS.find((c) => c.id === selected);
+  const kfor = COORDS.find((c) => c.id === kudosFor);
+  const selPos = selected ? states[selected] : undefined;
+  const cardLeft = clamp((selPos?.sx ?? 200) - 128, 8, Math.max(8, size.w - 272));
+  const cardTop = (selPos?.sy ?? 200) - 220 < 8 ? clamp((selPos?.sy ?? 200) + 24, 8, Math.max(8, size.h - 260)) : (selPos?.sy ?? 200) - 220;
+  const me = COORDS.find((c) => c.id === ME);
+  const list = COORDS.filter((c) => c.name.toLowerCase().includes(q.toLowerCase()));
+
+  const sendKudos = (n: number, msg: string) => {
+    if (!kfor) return;
+    setBeans(beans - n);
+    setKudos([{ id: Date.now(), to: kfor.name, n, msg }, ...kudos]);
+    setFly({ k: Date.now(), n, x: selPos?.sx ?? 200, y: selPos?.sy ?? 200 });
+    timers.current.push(window.setTimeout(() => setFly(null), 1700));
+    setKudosFor(null);
+    say(`Sent ${n} kape beans to ${kfor.name}. Salamat!`);
+  };
+
+  const ctl = 'flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-[#2B2B33] shadow hover:bg-white';
+  const tog = (on: boolean) => `flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold shadow ${on ? 'bg-[#B8003F] text-white' : 'bg-white text-[#2B2B33]'}`;
+
+  return (
+    <div className="flex h-screen flex-col bg-[#FFF9F5] text-[#2B2B33]">
+      <style>{`@keyframes beanfly{0%{opacity:0;transform:translateY(0) scale(.8)}20%{opacity:1}100%{opacity:0;transform:translateY(-90px) scale(1.25)}}`}</style>
+
+      <header className="relative z-30 flex h-14 shrink-0 items-center gap-3 px-3 text-white" style={{ background: MAROON }}>
+        <button className="md:hidden" aria-label="Open menu" onClick={() => setSidebar(!sidebar)}><Menu size={22} /></button>
+        <div className="flex items-center gap-2">
+          <Logo size={34} />
+          <div className="leading-none"><div className="text-lg font-extrabold tracking-tight">dinig</div><div className="text-[9px] uppercase tracking-widest text-white/60">rewilding minds</div></div>
+          <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold text-[#3A2200]" style={{ background: GRAD }}>Beta</span>
+        </div>
+        <nav className="ml-3 hidden flex-1 gap-1 overflow-x-auto md:flex" aria-label="Main">
+          {TABS.map((t) => (
+            <button key={t} onClick={() => setTab(t)} className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold ${tab === t ? 'bg-white text-[#5E0020]' : 'text-white/80 hover:bg-white/10'}`}>{t}</button>
+          ))}
+        </nav>
+        <select className="ml-auto rounded-lg bg-white/10 px-2 py-1 text-xs md:hidden" value={tab} onChange={(e) => setTab(e.target.value as Tab)} aria-label="Section">{TABS.map((t) => <option key={t} className="text-black">{t}</option>)}</select>
+        <div className="relative">
+          <button onClick={() => setMenu(!menu)} className="flex items-center gap-2 rounded-full bg-white/10 py-1 pl-1 pr-3 text-xs font-semibold hover:bg-white/20" aria-haspopup="menu" aria-expanded={menu}>
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-base">{me?.emoji}</span>
+            <span className="hidden sm:inline">{ROLE_LABEL[role]}</span><ChevronDown size={14} />
+          </button>
+          {menu && (
+            <div role="menu" className="absolute right-0 top-11 w-60 rounded-2xl bg-white p-2 text-[#2B2B33] shadow-2xl">
+              <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Switch role</div>
+              {(['Coordinator', 'Manager', 'Management'] as Role[]).map((r) => (
+                <button key={r} role="menuitem" onClick={() => { setRole(r); setMenu(false); say(`Role: ${ROLE_LABEL[r]}`); }} className={`w-full rounded-xl px-3 py-2 text-left text-sm ${role === r ? 'bg-[#FFF1D6] font-bold' : 'hover:bg-slate-100'}`}>{ROLE_LABEL[r]}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      </header>
+
+      <div className="relative flex min-h-0 flex-1">
+        <aside className={`${sidebar ? 'absolute inset-y-0 left-0 z-30 flex' : 'hidden'} w-[220px] shrink-0 flex-col border-r border-[#F0E2E4] bg-white md:static md:flex`}>
+          <div className="flex items-center gap-2 border-b border-[#F0E2E4] p-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full text-xl" style={{ background: '#E8503A33' }}>{me?.emoji}</span>
+            <div><div className="text-sm font-bold">{me?.name} (you)</div><div className="text-[11px] text-slate-500">{ROLE_LABEL[role]}</div></div>
+          </div>
+          <div className="px-3 pt-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Public chats</div>
+          <div className="space-y-1 p-2">
+            {['Everyone', 'Nearby'].map((c) => <button key={c} onClick={() => say(`#${c} chat opened (simulated)`)} className="w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[#FFF6EE]"># {c}</button>)}
+          </div>
+          <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Online coworkers ({COORDS.length})</div>
+          <div className="relative px-3 pt-2"><Search size={14} className="absolute left-5 top-4 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search coworkers" className="w-full rounded-lg border border-slate-200 py-1.5 pl-7 pr-2 text-xs" /></div>
+          <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2">
+            {list.map((c) => (
+              <li key={c.id}>
+                <button onClick={() => { setTab('Virtual Office'); setSelected(c.id); setSidebar(false); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-[#FFF6EE]">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: STATUS_COLOR[states[c.id]?.status ?? 'idle'] }} />
+                  <span className="text-sm">{c.emoji} {c.name}</span>
+                  <span className="ml-auto truncate text-[10px] text-slate-400">{states[c.id]?.status ?? 'idle'}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="border-t border-[#F0E2E4] p-3 text-[10px] leading-snug text-slate-500">Made for remote HR Coordinators – because you also deserve to be heard.</p>
+        </aside>
+
+        {tab === 'Virtual Office' ? (
+          <section ref={stage} className="relative min-w-0 flex-1 overflow-hidden" aria-label="Virtual office">
+            <OfficeFrame ref={office} locked={locked} onSelect={(id) => { setSelected(id); if (!id) setKudosFor(null); }} onRoom={requestRoom} onStates={setStates} />
+
+            <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
+              {['working', 'walking', 'meeting', 'idle'].map((s) => (
+                <span key={s} className="rounded-full bg-white/90 px-2.5 py-1 shadow" style={{ color: STATUS_COLOR[s] }}>● {counts[s] ?? 0} {s}</span>
+              ))}
+            </div>
+
+            <div className="pointer-events-none absolute left-1/2 top-3 hidden -translate-x-1/2 gap-2 sm:flex" aria-label="Simulated video tiles">
+              {[['Aly', '🧑‍🎨', '#7B93D9'], ['Bea', '👩‍🎤', '#8B5CF6'], ['Jon', '🧑‍💼', '#F2A93B']].map(([n, e, c]) => (
+                <div key={n} className="flex h-16 w-24 flex-col items-center justify-center rounded-xl text-white shadow-lg ring-2 ring-white/70" style={{ background: `linear-gradient(135deg,${c},#5E0020)` }}>
+                  <span className="text-2xl">{e}</span><span className="text-[10px] font-semibold">{n}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="absolute bottom-16 left-3 flex flex-col gap-2">
+              <button className={ctl} aria-label="Zoom in" onClick={() => office.current?.send({ type: 'cmd', cmd: 'zoomIn' })}><Plus size={16} /></button>
+              <button className={ctl} aria-label="Zoom out" onClick={() => office.current?.send({ type: 'cmd', cmd: 'zoomOut' })}><Minus size={16} /></button>
+              <button className={ctl} aria-label="Auto rotate" onClick={() => office.current?.send({ type: 'cmd', cmd: 'rotate' })}><RotateCw size={16} /></button>
+              <button className={ctl} aria-label="Toggle name labels" onClick={() => office.current?.send({ type: 'cmd', cmd: 'labels' })}><Tag size={16} /></button>
+            </div>
+
+            <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2">
+              <button className={tog(mic)} onClick={() => { setMic(!mic); say(mic ? 'Muted (simulated)' : 'Unmuted (simulated)'); }}>{mic ? <Mic size={14} /> : <MicOff size={14} />}{mic ? 'Mute' : 'Unmute'}</button>
+              <button className={tog(cam)} onClick={() => { setCam(!cam); say(cam ? 'Camera off (simulated)' : 'Camera on (simulated)'); }}>{cam ? <Video size={14} /> : <VideoOff size={14} />}<span className="hidden sm:inline">{cam ? 'Deactivate camera' : 'Activate camera'}</span></button>
+              <button className={tog(share)} onClick={() => { setShare(!share); say(share ? 'Stopped sharing (simulated)' : 'Sharing screen (simulated)'); }}><ScreenShare size={14} /><span className="hidden sm:inline">Share screen</span></button>
+              <button className={tog(false)} onClick={() => { try { void stage.current?.requestFullscreen(); } catch { say('Fullscreen unavailable'); } }}><Maximize size={14} /><span className="hidden sm:inline">Fullscreen</span></button>
+            </div>
+
+            <div className="absolute right-3 top-3 w-60 max-w-[70vw]">
+              <button onClick={() => setRoomsOpen(!roomsOpen)} className="mb-2 ml-auto flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-bold shadow" aria-expanded={roomsOpen}>Rooms <ChevronDown size={14} className={roomsOpen ? 'rotate-180' : ''} /></button>
+              {roomsOpen && (
+                <div className="max-h-[calc(100vh-9rem)] overflow-y-auto rounded-2xl bg-white/95 p-2 shadow-xl">
+                  {ROOMS.map((r) => {
+                    const lk = locked.includes(r.id);
+                    return (
+                      <div key={r.id} className={`mb-1 flex items-center gap-2 rounded-xl p-2 ${lk ? 'bg-slate-100 opacity-70' : 'bg-[#FFF6EE]'}`}>
+                        <span className="text-xl">{lk ? '🔒' : r.emoji}</span>
+                        <div className="min-w-0 flex-1"><div className="truncate text-xs font-bold">{r.name}</div><div className="truncate text-[10px] text-slate-500">{r.title}</div></div>
+                        <button onClick={() => requestRoom(r.id)} className="rounded-lg px-2 py-1 text-[11px] font-bold text-white" style={{ background: lk ? '#9CA3AF' : '#B8003F' }} aria-label={`Go to ${r.name}`}>{lk ? <Lock size={12} /> : 'Go to'}</button>
+                      </div>
+                    );
+                  })}
+                  <div className="mt-2 hidden rounded-xl bg-white p-2 md:block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">DINIG cycle</div><Stepper compact active={step} onPick={requestRoom} /></div>
+                </div>
+              )}
+            </div>
+
+            {sel && !kfor && (
+              <div className="absolute z-20" style={{ left: cardLeft, top: cardTop }}>
+                <ProfileCard c={sel} status={states[sel.id]?.status ?? 'idle'} task={states[sel.id]?.task ?? ''} onClose={() => setSelected(null)} onKudos={() => setKudosFor(sel.id)}
+                  onGoTo={() => { office.current?.send({ type: 'walkTo', id: ME, target: sel.id }); say(`Walking over to ${sel.name}…`); }}
+                  onChat={() => say(`Chat with ${sel.name} opened (simulated)`)} />
+              </div>
+            )}
+            {kfor && (
+              <div className="absolute z-20" style={{ left: cardLeft, top: cardTop }}>
+                <KudosCard name={kfor.name} beans={beans} onSend={sendKudos} onClose={() => setKudosFor(null)} />
+              </div>
+            )}
+            {fly && <div key={fly.k} className="pointer-events-none absolute z-30 rounded-full bg-[#00C875] px-3 py-1 text-sm font-extrabold text-white shadow-lg" style={{ left: fly.x - 30, top: fly.y - 30, animation: 'beanfly 1.6s ease-out forwards' }}>+{fly.n} ☕</div>}
+          </section>
+        ) : (
+          <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
+            <div className="mx-auto max-w-5xl space-y-4">
+              {tab === 'Overview' && (
+                <>
+                  <div className="flex flex-col items-center gap-3 rounded-3xl p-8 text-center text-white md:flex-row md:text-left" style={{ background: 'linear-gradient(135deg,#A85A3C 0%,#BE6683 50%,#B8003F 80%,#5E0020 100%)' }}>
+                    <Logo size={84} />
+                    <div><h1 className="text-3xl font-extrabold">DINIG – Digital Interaction Network for Inclusive Growth</h1>
+                      <p className="mt-1 text-white/90">Bridging Gaps, Building Connections. “Dinig” means listening.</p>
+                      <p className="mt-2 text-sm italic text-white/80">The people responsible for making employees feel heard also deserve to be heard.</p>
+                      <Btn className="mt-3" onClick={() => setTab('Virtual Office')}>Enter the virtual office</Btn></div>
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <div className="grid gap-3 sm:grid-cols-2 md:col-span-2">
+                      {CYCLE.map((c, i) => (
+                        <button key={c.k} onClick={() => { setTab('Virtual Office'); requestRoom(c.room); }} className={`rounded-2xl border bg-white p-4 text-left shadow-sm ${i === step ? 'animate-pulse border-[#B8003F]' : 'border-[#F0E2E4]'}`}>
+                          <div className="text-xs font-bold text-[#B8003F]">{i + 1}. {c.k}</div><div className="text-lg font-extrabold">{c.en}</div><p className="text-xs text-slate-500">{c.d}</p>
+                        </button>
+                      ))}
+                    </div>
+                    <Card><H>DINIG cycle</H><Stepper active={step} onPick={(r) => { setTab('Virtual Office'); requestRoom(r); }} /></Card>
+                  </div>
+                </>
+              )}
+              {tab === 'People' && (
+                <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+                  {COORDS.map((c) => (
+                    <button key={c.id} onClick={() => { setTab('Virtual Office'); setSelected(c.id); }} className="flex items-center gap-3 rounded-2xl border border-[#F0E2E4] bg-white p-4 text-left shadow-sm hover:shadow-md">
+                      <span className="flex h-12 w-12 items-center justify-center rounded-full text-2xl" style={{ background: c.color + '33' }}>{c.emoji}</span>
+                      <span><div className="font-bold">{c.name}</div><div className="text-xs text-slate-500">{c.role}</div><span className="mt-1 inline-block rounded-md px-2 py-0.5 text-[10px] font-bold text-white" style={{ background: c.teamColor }}>{c.team}</span></span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {tab === 'Team' && (
+                <div className="space-y-4">
+                  {Array.from(new Set(COORDS.map((c) => c.team))).map((t) => {
+                    const m = COORDS.filter((c) => c.team === t);
+                    return (
+                      <div key={t} className="overflow-hidden rounded-2xl border border-[#F0E2E4] bg-white shadow-sm">
+                        <div className="px-4 py-2 text-sm font-extrabold text-white" style={{ background: m[0].teamColor }}>{t} · {m.length}</div>
+                        {m.map((c) => (
+                          <div key={c.id} className="flex items-center justify-between border-t border-[#F6EDEF] px-4 py-2 text-sm">
+                            <span>{c.emoji} {c.name}</span>
+                            <span className="rounded-md px-2.5 py-0.5 text-[11px] font-bold text-white" style={{ background: STATUS_COLOR[states[c.id]?.status ?? 'idle'] }}>{states[c.id]?.status ?? 'idle'}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {tab === 'Kudos' && (
+                <>
+                  <div className="grid grid-cols-2 gap-3"><Stat v={beans} l="Kape beans left to give" tone="a" /><Stat v={kudos.length} l="Kudos sent" /></div>
+                  <Card><H>Kudos feed</H>
+                    {kudos.map((k) => <div key={k.id} className="mb-2 flex items-center justify-between gap-2 border-b border-[#F6EDEF] pb-2 text-sm"><span><b>{k.to}</b> · {k.msg}</span><Chip tone="g">+{k.n} ☕</Chip></div>)}
+                    <p className="text-xs text-slate-400">Send new kudos by clicking a coworker in the Virtual Office.</p></Card>
+                </>
+              )}
+              {tab === 'Insights' && (
+                <>
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-4"><Stat v="68" l="Engagement index" /><Stat v="72%" l="Comprehension" tone="a" /><Stat v={scrolls.length} l="My feedback scrolls" tone="b" /><Stat v="86%" l="HR support" /></div>
+                  <Card><div className="flex items-center gap-4"><Gauge v={68} /><div className="flex-1"><Bar l="Sense of belonging" v={58} tone="a" /><Bar l="Social interaction" v={42} tone="a" /><Bar l="HR support" v={86} tone="g" /></div></div>
+                    <Btn className="mt-3" onClick={() => { setTab('Virtual Office'); requestRoom('pulse'); }}>Open Pulse Lab</Btn></Card>
+                  <p className="text-[11px] text-slate-400">Conceptual dashboard using sample data.</p>
+                </>
+              )}
+              {tab === 'Programs' && (
+                <>
+                  <div className="overflow-hidden rounded-2xl border border-[#F0E2E4] bg-white shadow-sm">
+                    <div className="px-4 py-2 text-sm font-extrabold text-white" style={{ background: '#B8003F' }}>Engagement programs board</div>
+                    {ideas.map((i) => (
+                      <div key={i.id} className="flex items-center justify-between border-t border-[#F6EDEF] px-4 py-2 text-sm"><span>{i.t}</span>
+                        <span className="flex items-center gap-2"><span className="text-xs text-slate-500">▲ {i.votes}</span><Chip tone={i.status === 'Proposed' ? 'a' : i.status === 'Approved' ? 'b' : 'g'}>{i.status}</Chip></span></div>
+                    ))}
+                  </div>
+                  <Card><H>Feedback pipeline</H><div className="flex flex-wrap gap-2">{STAGES.map((s, i) => <Chip key={s} tone={i < 3 ? 'a' : i < 5 ? 'b' : 'g'}>{s}</Chip>)}</div>
+                    <Btn className="mt-3" onClick={() => { setTab('Virtual Office'); requestRoom('plan'); }}>Open Planning Room</Btn></Card>
+                </>
+              )}
+              <p className="pt-2 text-center text-[11px] text-slate-400">Made for remote HR Coordinators – because you also deserve to be heard.</p>
+            </div>
+          </main>
+        )}
+
+        {openRoom && (
+          <div className="absolute inset-y-0 right-0 z-40 flex w-full flex-col bg-[#FFF9F5] shadow-2xl md:w-[560px]" role="dialog" aria-modal="true" aria-label="Room dashboard">
+            <div className="flex items-center gap-3 border-b border-[#F0E2E4] bg-white p-3">
+              <button onClick={() => setOpenRoom(null)} className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-white" style={{ background: '#B8003F' }}><ArrowLeft size={14} />Back to office</button>
+              <div className="min-w-0 flex-1"><div className="truncate text-sm font-extrabold">{ROOMS.find((r) => r.id === openRoom)?.emoji} {ROOMS.find((r) => r.id === openRoom)?.name}</div><div className="truncate text-[11px] text-slate-500">{ROLE_LABEL[role]}</div></div>
+              <button onClick={() => setOpenRoom(null)} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X size={18} /></button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">{renderDash(openRoom, role)}</div>
+          </div>
+        )}
+
+        {confirm && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
+            <div className="w-72 rounded-2xl bg-white p-5 text-center shadow-2xl">
+              <div className="text-3xl">{ROOMS.find((r) => r.id === confirm)?.emoji}</div>
+              <div className="mt-2 text-lg font-extrabold">Enter {ROOMS.find((r) => r.id === confirm)?.name}?</div>
+              <p className="text-xs text-slate-500">{ROOMS.find((r) => r.id === confirm)?.title}</p>
+              <div className="mt-4 flex gap-2"><button className="flex-1 rounded-xl bg-slate-100 py-2 text-sm font-bold" onClick={() => setConfirm(null)}>Not now</button><Btn className="flex-1 !py-2 !text-sm" onClick={() => enterRoom(confirm)}>Enter</Btn></div>
+            </div>
+          </div>
+        )}
+
+        {toast && <div role="status" className="pointer-events-none absolute bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-xl" style={{ background: MAROON }}>{toast}</div>}
+      </div>
+    </div>
+  );
+}
+=== END OF FILE: src/App.tsx ===

@@ -1,0 +1,309 @@
+INSTRUCTIONS (read first). I attached 5 text files named 1 to 5. Together they make a 3D office for this app.
+- Install the dependency three@0.128.0 (exact version, do not upgrade).
+- Files 1, 2, 3 and 4 are four consecutive pieces of ONE TypeScript file. Create src/office3d/engine.ts by joining the code of file 1, then 2, then 3, then 4, in that order, exactly as written. Do not edit, reformat, fix, summarize or add comments. The pieces are cut in the middle of the code on purpose, so a piece may start or end inside a function.
+- File 5 is the React component src/components/Office3D.tsx. Create it exactly as written.
+- Do not rewrite or "improve" any of this code. When all files exist, show <Office3D /> on the page I name, inside a container with a fixed height, like <div style={{height:'70vh'}}><Office3D /></div>.
+
+FILE 1 of 5: piece 1 of 4 of src/office3d/engine.ts. Join pieces 1 to 4 in order.
+
+=== START OF PIECE 1 ===
+// @ts-nocheck
+/**
+ * 3D office engine (Three.js). Scene code adapted from OneByJorah/offivo
+ * (MIT License, Copyright (c) 2026 Jhonattan L. Jimenez). Requires: npm i three@0.128.0
+ */
+import * as THREE from 'three';
+
+export const DEFAULT_AGENTS = [
+  { id: 'hrlead', name: 'HR Lead', color: '#1F8F5F', role: 'Emapta HR', emoji: '🧑‍💼', home: 'meeting', tasks: ['Reviewing open cases', 'Approving resolutions', 'Writing leave guide'], output: ['Leave guide updated', 'Pulse summary shared'] },
+  { id: 'staffa', name: 'Remote Staff A', color: '#2D5BFF', role: 'Offshore staff', emoji: '🎧', home: 'left', tasks: ['Raising a concern', 'Checking case status', 'Reading knowledge base'], output: ['Concern sent', 'Pulse answered'] },
+  { id: 'staffb', name: 'Remote Staff B', color: '#6C8BFF', role: 'Offshore staff', emoji: '💻', home: 'center', tasks: ['Searching a guide', 'Answering weekly pulse', 'Joining team hour'], output: ['Leave request filed', 'Pulse answered'] },
+  { id: 'hrpartner', name: 'HR Partner', color: '#14B8A6', role: 'Emapta HR', emoji: '🤝', home: 'right', tasks: ['Following up a case', 'Sharing case with client', 'Posting you said, we did'], output: ['Case shared with client', 'Schedule notice posted'] },
+  { id: 'client', name: 'Client Manager', color: '#E8933A', role: 'Client management', emoji: '📋', home: 'right2', tasks: ['Reviewing shared case', 'Confirming leave', 'Planning schedules'], output: ['Leave confirmed in 2 days', 'Shift change posted 48h ahead'] },
+];
+
+/**
+ * createOffice(container, { agents?, onSelectAgent?, onChange? })
+ * Returns { dispose, zoomIn, zoomOut, toggleRotate, toggleLabels, selectAgent, setAgentTask }
+ */
+export function createOffice(container, options = {}) {
+  const AGENTS = (options.agents && options.agents.length ? options.agents : DEFAULT_AGENTS).map(a => ({ ...a }));
+  const agentStates = {};
+  const agentStats = {};
+  AGENTS.forEach(a => {
+    agentStates[a.id] = { status: a.status || 'idle', task: a.task || 'Idle', targetX: 0, targetZ: 0, currentX: 0, currentZ: 0 };
+    agentStats[a.id] = a.stats || { tasksDone: 0, active: 0, hours: 0 };
+  });
+  const ROOM_WIDTH = 38, ROOM_DEPTH = 26, WALL_HEIGHT = 3.2;
+  let scene, camera, renderer, raycaster, mouse, clock;
+  let agents = [], labels = [], clickableObjects = [], bubbles = [], particles = [];
+  let zoom = 1, autoRotate = false, labelsVisible = true;
+  let currentRotation = -Math.PI / 4, targetRotation = -Math.PI / 4;
+  let lastMeetingUpdate = 0, raf = 0, disposed = false;
+  const timers = [];
+  const emit = () => options.onChange && options.onChange(snapshot());
+  const snapshot = () => AGENTS.map(a => ({ id: a.id, name: a.name, role: a.role, emoji: a.emoji, color: a.color, status: agentStates[a.id].status, task: agentStates[a.id].task }));
+  const size = () => ({ w: Math.max(container.clientWidth, 1), h: Math.max(container.clientHeight, 1) });
+
+  function updateCamera() {
+    const distance = 48 * zoom, height = 40 * zoom;
+    camera.position.set(Math.sin(currentRotation) * distance, height, Math.cos(currentRotation) * distance);
+    camera.lookAt(0, 0, 0);
+  }
+
+function setupLighting() {
+  // Soft ambient with slight warm tint
+  const ambient = new THREE.AmbientLight(0xb0b8c8, 0.45);
+  scene.add(ambient);
+  
+  // Hemisphere light: sky warm, ground bounce — creates natural feel
+  const hemi = new THREE.HemisphereLight(0xfff0d8, 0x9a8a6a, 0.35);
+  scene.add(hemi);
+  
+  // Main sunlight
+  const sun = new THREE.DirectionalLight(0xfff5e0, 0.65);
+  sun.position.set(20, 35, 18);
+  sun.castShadow = true;
+  sun.shadow.mapSize.width = 4096;
+  sun.shadow.mapSize.height = 4096;
+  sun.shadow.camera.left = -30;
+  sun.shadow.camera.right = 30;
+  sun.shadow.camera.top = 30;
+  sun.shadow.camera.bottom = -30;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.02;
+  scene.add(sun);
+  
+  // Cool fill from opposite side
+  const fill = new THREE.DirectionalLight(0xb0c8d8, 0.2);
+  fill.position.set(-15, 20, -10);
+  scene.add(fill);
+  
+  // Warm office glow over meeting table
+  const warm = new THREE.PointLight(0xffcc80, 0.5, 22);
+  warm.position.set(0, 5, -ROOM_DEPTH/2 + 6);
+  scene.add(warm);
+  
+  // Cool glow near server room
+  const serverGlow = new THREE.PointLight(0x4488ff, 0.3, 12);
+  serverGlow.position.set(-ROOM_WIDTH/2 + 4, 2, -ROOM_DEPTH/2 + 3.5);
+  scene.add(serverGlow);
+  
+  // Warm kitchen glow
+  const kitchenGlow = new THREE.PointLight(0xffd0a0, 0.25, 10);
+  kitchenGlow.position.set(-ROOM_WIDTH/2 + 3, 2.5, ROOM_DEPTH/2 - 3);
+  scene.add(kitchenGlow);
+  
+  // Lounge warm lamp
+  const loungeLamp = new THREE.PointLight(0xffbb60, 0.2, 12);
+  loungeLamp.position.set(9, 2.5, 8);
+  scene.add(loungeLamp);
+}
+
+function createRoom() {
+  // Main floor — warm wood-look with subtle variation
+  const floorGeo = new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_DEPTH);
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xd8c9b0, roughness: 0.85, metalness: 0.0 });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  
+  // Floor plank lines for texture feel
+  for (let i = 0; i < 8; i++) {
+    const plank = new THREE.Mesh(
+      new THREE.BoxGeometry(ROOM_WIDTH, 0.005, 0.03),
+      new THREE.MeshBasicMaterial({ color: 0xc4b498, transparent: true, opacity: 0.15 })
+    );
+    plank.position.set(0, 0.015, -ROOM_DEPTH/2 + 2 + i * 3);
+    scene.add(plank);
+  }
+  
+  // Meeting area rug — deeper blue with pattern
+  const rugGeo = new THREE.CircleGeometry(5, 32);
+  const rugMat = new THREE.MeshStandardMaterial({ color: 0x5a7a9e, roughness: 1, metalness: 0.05 });
+  const rug = new THREE.Mesh(rugGeo, rugMat);
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.set(0, 0.02, -ROOM_DEPTH/2 + 6.5);
+  rug.receiveShadow = true;
+  scene.add(rug);
+  
+  // Rug border ring
+  const rugBorder = new THREE.Mesh(
+    new THREE.RingGeometry(4.5, 4.8, 32),
+    new THREE.MeshBasicMaterial({ color: 0x7a9abe, transparent: true, opacity: 0.4, side: THREE.DoubleSide })
+  );
+  rugBorder.rotation.x = -Math.PI / 2;
+  rugBorder.position.set(0, 0.03, -ROOM_DEPTH/2 + 6.5);
+  scene.add(rugBorder);
+  
+  // Lounge rug
+  const loungeRug = new THREE.Mesh(new THREE.BoxGeometry(7, 0.03, 5), new THREE.MeshStandardMaterial({ color: 0x8a6b5a, roughness: 1 }));
+  loungeRug.position.set(9, 0.02, 8);
+  loungeRug.receiveShadow = true;
+  scene.add(loungeRug);
+  
+  // Subtle grid
+  const grid = new THREE.GridHelper(ROOM_WIDTH, 38, 0xd0c8b8, 0xddd3c5);
+  grid.position.y = 0.01;
+  grid.material.opacity = 0.2;
+  grid.material.transparent = true;
+  scene.add(grid);
+  
+  // Walls
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x8e8e9a, roughness: 0.75 });
+  const wt = 0.4;
+  
+  // Back wall
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(ROOM_WIDTH + wt, WALL_HEIGHT, wt), wallMat);
+  backWall.position.set(0, WALL_HEIGHT/2, -ROOM_DEPTH/2 - wt/2);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  scene.add(backWall);
+  
+  // Left wall with window
+  const leftWall1 = new THREE.Mesh(new THREE.BoxGeometry(wt, WALL_HEIGHT, 8), wallMat);
+  leftWall1.position.set(-ROOM_WIDTH/2 - wt/2, WALL_HEIGHT/2, -ROOM_DEPTH/2 + 4);
+  leftWall1.castShadow = true;
+  scene.add(leftWall1);
+  
+  const leftWall2 = new THREE.Mesh(new THREE.BoxGeometry(wt, WALL_HEIGHT, 12), wallMat);
+  leftWall2.position.set(-ROOM_WIDTH/2 - wt/2, WALL_HEIGHT/2, ROOM_DEPTH/2 - 6);
+  leftWall2.castShadow = true;
+  scene.add(leftWall2);
+  
+  // Window frames
+  createWindow(-ROOM_WIDTH/2 - wt/2 - 0.05, 1.6, -ROOM_DEPTH/2 + 12, Math.PI/2);
+  
+  // Right wall (partial)
+  const rightWall1 = new THREE.Mesh(new THREE.BoxGeometry(wt, WALL_HEIGHT, 9), wallMat);
+  rightWall1.position.set(ROOM_WIDTH/2 + wt/2, WALL_HEIGHT/2, -ROOM_DEPTH/2 + 4.5);
+  rightWall1.castShadow = true;
+  scene.add(rightWall1);
+  
+  const rightWall2 = new THREE.Mesh(new THREE.BoxGeometry(wt, WALL_HEIGHT, 10), wallMat);
+  rightWall2.position.set(ROOM_WIDTH/2 + wt/2, WALL_HEIGHT/2, ROOM_DEPTH/2 - 5);
+  rightWall2.castShadow = true;
+  scene.add(rightWall2);
+  
+  // Front wall
+  const frontWall1 = new THREE.Mesh(new THREE.BoxGeometry(12, WALL_HEIGHT, wt), wallMat);
+  frontWall1.position.set(-ROOM_WIDTH/2 + 6, WALL_HEIGHT/2, ROOM_DEPTH/2 + wt/2);
+  frontWall1.castShadow = true;
+  scene.add(frontWall1);
+  
+  const frontWall2 = new THREE.Mesh(new THREE.BoxGeometry(14, WALL_HEIGHT, wt), wallMat);
+  frontWall2.position.set(ROOM_WIDTH/2 - 7, WALL_HEIGHT/2, ROOM_DEPTH/2 + wt/2);
+  frontWall2.castShadow = true;
+  scene.add(frontWall2);
+  
+  // Wall art / posters
+  createPoster(-ROOM_WIDTH/2 + 1.5, 1.6, -ROOM_DEPTH/2 + 0.3, '#8B5CF6', '🚀');
+  createPoster(ROOM_WIDTH/2 - 1.5, 1.6, -ROOM_DEPTH/2 + 0.3, '#3B82F6', '📈');
+  createPoster(-ROOM_WIDTH/2 + 0.3, 1.6, ROOM_DEPTH/2 - 4, '#10B981', '⚡');
+  
+  // Baseboards
+  const bbMat = new THREE.MeshStandardMaterial({ color: 0x707075 });
+  const addBB = (x, z, w, d) => {
+    const bb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), bbMat);
+    bb.position.set(x, 0.06, z);
+    scene.add(bb);
+  };
+  addBB(0, -ROOM_DEPTH/2, ROOM_WIDTH, 0.15);
+  addBB(-ROOM_WIDTH/2, 0, 0.15, ROOM_DEPTH);
+  addBB(ROOM_WIDTH/2, 0, 0.15, ROOM_DEPTH);
+  addBB(0, ROOM_DEPTH/2, ROOM_WIDTH, 0.15);
+}
+
+function createWindow(x, y, z, rot) {
+  const group = new THREE.Group();
+  group.position.set(x, y, z);
+  group.rotation.y = rot;
+  
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(4, 1.8),
+    new THREE.MeshBasicMaterial({ color: 0x87ceeb, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+  );
+  group.add(glass);
+  
+  // Frame
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x3a3a45 });
+  [[0, 0.9, 4, 0.08], [0, -0.9, 4, 0.08], [-2, 0, 0.08, 1.8], [2, 0, 0.08, 1.8], [0, 0, 0.06, 1.8]].forEach(([fx, fy, fw, fh]) => {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, 0.08), frameMat);
+    frame.position.set(fx, fy, 0);
+    group.add(frame);
+  });
+  
+  scene.add(group);
+}
+
+function createPoster(x, y, z, color, emoji) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 180;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 128, 180);
+  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  ctx.fillRect(8, 8, 112, 164);
+  ctx.font = '60px serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(emoji, 64, 100);
+  
+  const tex = new THREE.CanvasTexture(canvas);
+  const poster = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.9, 1.2),
+    new THREE.MeshBasicMaterial({ map: tex })
+  );
+  poster.position.set(x, y, z);
+  poster.rotation.y = x < 0 ? Math.PI/2 : -Math.PI/2;
+  if (z > 0) poster.rotation.y = 0;
+  scene.add(poster);
+}
+
+function createFurniture() {
+  createServerRoom();
+  createMeetingArea();
+  createWorkstations();
+  createLounge();
+  createKitchen();
+  createPhoneBooths();
+  createPingPong();
+  createBookshelf();
+  createWaterCooler();
+  createPlants();
+  createDecor();
+}
+
+function createServerRoom() {
+  const roomX = -ROOM_WIDTH/2 + 4.5;
+  const roomZ = -ROOM_DEPTH/2 + 3.5;
+  
+  // Glass walls
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x2a2a35, transparent: true, opacity: 0.35, roughness: 0.1, metalness: 0.6 });
+  const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.4, 6), glassMat);
+  p1.position.set(roomX + 2.6, 1.2, roomZ);
+  scene.add(p1);
+  const p2 = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.4, 0.08), glassMat);
+  p2.position.set(roomX, 1.2, roomZ + 2.8);
+  scene.add(p2);
+  
+  // Server racks
+  const rackGeo = new THREE.BoxGeometry(0.65, 1.8, 1);
+  const rackMat = new THREE.MeshStandardMaterial({ color: 0x15151c, roughness: 0.3, metalness: 0.6 });
+  
+  for (let i = 0; i < 3; i++) {
+    const rack = new THREE.Mesh(rackGeo, rackMat);
+    rack.position.set(roomX - 1.2 + i * 0.9, 0.9, roomZ + 1.2);
+    rack.castShadow = true;
+    scene.add(rack);
+    
+    // Blinking LEDs
+    for (let j = 0; j < 8; j++) {
+      const led = new THREE.Mesh(
+        new THREE.BoxGeometry(0.5, 0.06, 0.02),
+        new THREE.MeshBasicMaterial({ color: j % 3 === 0 ? 0x00ff88 : j % 3 === 1 ? 0x00ccff : 0xffaa00 })
+      );
+      led.position.set(roomX - 1.2 + i * 0.9, 0.3 + j * 0.18, roomZ + 1.7);
+      led.userData = { blink: true, offset: i * 10 + j };
+=== END OF PIECE 1 ===

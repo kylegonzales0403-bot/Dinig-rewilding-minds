@@ -1,0 +1,218 @@
+=== FILE: supabase/migrations/20261207000000_hr_engagement_tracking.sql ===
+/*
+  # HR engagement tracking (round F)
+  1. anonymous_feedback: status now Pending / In review / Resolved; adds first_response_at, resolved_at,
+     escalated, escalated_at (system-logged response time + escalation to Management).
+  2. Triggers: first HR reply stamps first_response_at; status change to Resolved stamps resolved_at.
+  3. escalate_stale_feedback(p_days) flags unresolved items older than p_days (default 3).
+  4. View v_feedback_response_times for reports.
+  5. weekly_goals (Plan & Done: set Monday, check off by Friday). RLS: owner + HR.
+*/
+DO $$ DECLARE c record; BEGIN
+  FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = 'public.anonymous_feedback'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%status%'
+  LOOP EXECUTE format('ALTER TABLE public.anonymous_feedback DROP CONSTRAINT %I', c.conname); END LOOP;
+END $$;
+UPDATE public.anonymous_feedback SET status = 'Pending' WHERE status = 'Open';
+ALTER TABLE public.anonymous_feedback ALTER COLUMN status SET DEFAULT 'Pending';
+ALTER TABLE public.anonymous_feedback ADD CONSTRAINT anonymous_feedback_status_chk CHECK (status IN ('Pending', 'In review', 'Resolved'));
+ALTER TABLE public.anonymous_feedback
+  ADD COLUMN IF NOT EXISTS first_response_at timestamptz,
+  ADD COLUMN IF NOT EXISTS resolved_at timestamptz,
+  ADD COLUMN IF NOT EXISTS escalated boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS escalated_at timestamptz;
+
+CREATE OR REPLACE FUNCTION public.log_first_reply() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE public.anonymous_feedback SET first_response_at = COALESCE(first_response_at, now()),
+    status = CASE WHEN status = 'Pending' THEN 'In review' ELSE status END WHERE id = NEW.feedback_id;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_log_first_reply ON public.anonymous_feedback_replies;
+CREATE TRIGGER trg_log_first_reply AFTER INSERT ON public.anonymous_feedback_replies FOR EACH ROW EXECUTE FUNCTION public.log_first_reply();
+
+CREATE OR REPLACE FUNCTION public.log_resolved() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status = 'Resolved' AND OLD.status <> 'Resolved' THEN NEW.resolved_at := now(); NEW.escalated := false; END IF;
+  IF NEW.status <> 'Resolved' THEN NEW.resolved_at := NULL; END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_log_resolved ON public.anonymous_feedback;
+CREATE TRIGGER trg_log_resolved BEFORE UPDATE OF status ON public.anonymous_feedback FOR EACH ROW EXECUTE FUNCTION public.log_resolved();
+
+CREATE OR REPLACE FUNCTION public.escalate_stale_feedback(p_days int DEFAULT 3) RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE n int;
+BEGIN
+  UPDATE public.anonymous_feedback SET escalated = true, escalated_at = now()
+   WHERE status <> 'Resolved' AND escalated = false AND created_at < now() - make_interval(days => p_days);
+  GET DIAGNOSTICS n = ROW_COUNT; RETURN n;
+END $$;
+GRANT EXECUTE ON FUNCTION public.escalate_stale_feedback(int) TO authenticated;
+-- Schedule daily if pg_cron is enabled:  select cron.schedule('escalate-feedback', '0 8 * * *', 'select public.escalate_stale_feedback(3)');
+
+CREATE OR REPLACE VIEW public.v_feedback_response_times AS
+SELECT id, category, status, created_at, first_response_at, resolved_at, escalated,
+       round(extract(epoch FROM (first_response_at - created_at)) / 3600.0, 1) AS response_hours
+FROM public.anonymous_feedback;
+
+CREATE TABLE IF NOT EXISTS public.weekly_goals (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  author_name text NOT NULL,
+  week_start text NOT NULL,
+  goal text NOT NULL CHECK (char_length(goal) <= 140),
+  done boolean NOT NULL DEFAULT false,
+  done_at timestamptz
+);
+ALTER TABLE public.weekly_goals ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "goals read" ON public.weekly_goals;
+CREATE POLICY "goals read" ON public.weekly_goals FOR SELECT TO authenticated USING (public.is_hr() OR author_name = public.my_name());
+DROP POLICY IF EXISTS "goals write" ON public.weekly_goals;
+CREATE POLICY "goals write" ON public.weekly_goals FOR INSERT TO authenticated WITH CHECK (author_name = public.my_name());
+DROP POLICY IF EXISTS "goals update" ON public.weekly_goals;
+CREATE POLICY "goals update" ON public.weekly_goals FOR UPDATE TO authenticated USING (author_name = public.my_name()) WITH CHECK (author_name = public.my_name());
+DROP POLICY IF EXISTS "goals delete" ON public.weekly_goals;
+CREATE POLICY "goals delete" ON public.weekly_goals FOR DELETE TO authenticated USING (author_name = public.my_name());
+=== END OF FILE: supabase/migrations/20261207000000_hr_engagement_tracking.sql ===
+
+=== FILE: src/lib/engagement.ts ===
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { useTable, weekStart } from '@/data/engage';
+import type { LakadInvite } from '@/data/engage';
+import type { Role } from '@/data/dinig';
+import type { Goal } from '@/components/WeeklyGoals';
+
+export const ESCALATE_DAYS = 3;       // unresolved after this many days -> escalated to Management
+export const RESPONSE_TARGET_H = 48;  // HR should reply within this many hours
+
+/* Remote Engagement Index (0-100) = weighted share of OUTPUT-type signals, never online time:
+   35% Plan & Done goals completed + 25% Lakad-Usap invites accepted/done + 25% suggestions answered by HR + 15% weekly pulse.
+   A signal with no data yet is dropped and the remaining weights are re-scaled to 100%. */
+export type Part = { key: string; label: string; weight: number; pct: number | null };
+export function engagementIndex(i: { goalsDone: number; goalsTotal: number; lakadDone: number; lakadTotal: number; replied: number; inboxTotal: number; pulsePct?: number }) {
+  const d = [
+    { key: 'goals', label: 'Plan & Done completion', weight: 0.35, n: i.goalsDone, t: i.goalsTotal },
+    { key: 'lakad', label: 'Lakad-Usap participation', weight: 0.25, n: i.lakadDone, t: i.lakadTotal },
+    { key: 'inbox', label: 'Suggestions answered by HR', weight: 0.25, n: i.replied, t: i.inboxTotal },
+    { key: 'pulse', label: 'Weekly pulse participation', weight: 0.15, n: i.pulsePct ?? 0, t: i.pulsePct == null ? 0 : 100 },
+  ];
+  const live = d.filter((x) => x.t > 0);
+  const tw = live.reduce((a, x) => a + x.weight, 0);
+  const score = tw ? Math.round((live.reduce((a, x) => a + (x.n / x.t) * x.weight, 0) / tw) * 100) : 0;
+  const parts: Part[] = d.map((x) => ({ key: x.key, label: x.label, weight: x.weight, pct: x.t ? Math.round((x.n / x.t) * 100) : null }));
+  return { score, parts, hasData: live.length > 0 };
+}
+
+export type FItem = { id: string; content: string; category: string; created_at: string; status: string };
+export type FReply = { id?: string; feedback_id: string; created_at: string };
+const ago = (d: number) => new Date(Date.now() - d * 864e5).toISOString();
+const SAMPLE: FItem[] = [
+  { id: 's1', content: 'Workload is too heavy and overtime is not paid.', category: 'Concern', created_at: ago(5), status: 'Pending' },
+  { id: 's2', content: 'My manager never explains the schedule changes.', category: 'Concern', created_at: ago(2), status: 'In review' },
+  { id: 's3', content: 'Please add more team bonding for WFH staff.', category: 'Suggestion', created_at: ago(4), status: 'Resolved' },
+  { id: 's4', content: 'Thank you HR for the quick salary fix!', category: 'Appreciation', created_at: ago(1), status: 'Resolved' },
+];
+const SAMPLE_R: FReply[] = [{ feedback_id: 's2', created_at: ago(1.5) }, { feedback_id: 's3', created_at: ago(3.2) }, { feedback_id: 's4', created_at: ago(0.9) }];
+
+export function useFeedback() {
+  const [items, setItems] = useState<FItem[]>(supabase ? [] : SAMPLE);
+  const [replies, setReplies] = useState<FReply[]>(supabase ? [] : SAMPLE_R);
+  useEffect(() => {
+    const db = supabase; if (!db) return;
+    void (async () => {
+      const [a, b] = await Promise.all([
+        db.from('anonymous_feedback').select('id, content, category, created_at, status').order('created_at', { ascending: false }).limit(300),
+        db.from('anonymous_feedback_replies').select('feedback_id, created_at').order('created_at', { ascending: true }).limit(600),
+      ]);
+      if (a.data) setItems(a.data.map((d: FItem) => ({ ...d, status: d.status === 'Open' ? 'Pending' : d.status })));
+      if (b.data) setReplies(b.data as FReply[]);
+    })();
+  }, []);
+  return { items, replies, live: !!supabase };
+}
+
+export function feedbackState(s: { created_at: string; status: string }, replies: FReply[]) {
+  const first = replies.filter((r) => r.feedback_id === (s as FItem).id).map((r) => +new Date(r.created_at)).sort((a, b) => a - b)[0];
+  const ageDays = (Date.now() - +new Date(s.created_at)) / 864e5;
+  const responseHours = first ? Math.max(0, (first - +new Date(s.created_at)) / 36e5) : null;
+  return { replied: !!first, responseHours, ageDays, escalated: s.status !== 'Resolved' && ageDays >= ESCALATE_DAYS };
+}
+
+const BUCKETS: [string, RegExp][] = [
+  ['Workload & overtime', /workload|overtime|deadline|burn|too many|heavy/i], ['Pay & benefits', /salary|pay|bonus|benefit|leave|allowance/i],
+  ['Manager & communication', /manager|supervisor|explain|communicat|announce|feedback/i], ['Schedule & WFH', /schedule|shift|wfh|remote|isolat|lonely/i],
+  ['Growth & recognition', /promot|growth|training|recogni|career|credit/i],
+];
+export const rootCause = (t: string) => BUCKETS.find(([, re]) => re.test(t))?.[0] ?? 'Other';
+
+const NO_INV: LakadInvite[] = [];
+const NO_GOALS: Goal[] = [];
+export function useEngagement(role: Role) {
+  const fb = useFeedback();
+  const inv = useTable<LakadInvite>('lakad_invites', NO_INV, role);
+  const goals = useTable<Goal>('weekly_goals', NO_GOALS, role);
+  const replied = fb.items.filter((s) => fb.replies.some((r) => r.feedback_id === s.id)).length;
+  const index = engagementIndex({
+    goalsDone: goals.rows.filter((g) => g.done).length, goalsTotal: goals.rows.length,
+    lakadDone: inv.rows.filter((i) => i.status === 'Accepted' || i.status === 'Done').length, lakadTotal: inv.rows.length,
+    replied, inboxTotal: fb.items.length,
+  });
+  const wk = weekStart();
+  const missed = Object.entries(goals.rows.filter((g) => g.week_start < wk && !g.done).reduce<Record<string, number>>((a, g) => ({ ...a, [g.author_name]: (a[g.author_name] || 0) + 1 }), {}));
+  return { ...fb, inv: inv.rows, goals: goals.rows, index, missed, wk };
+}
+=== END OF FILE: src/lib/engagement.ts ===
+
+=== FILE: src/components/FeedbackTracker.tsx ===
+import { ArrowUpCircle, Check } from 'lucide-react';
+import { ESCALATE_DAYS, feedbackState } from '@/lib/engagement';
+import type { FItem, FReply } from '@/lib/engagement';
+
+/** Status tracking for one grievance: Submitted -> In review -> Responded (response time) -> Resolved, with auto-escalation. */
+export default function FeedbackTracker({ item, replies }: { item: FItem; replies: FReply[] }) {
+  const f = feedbackState(item, replies);
+  const steps = [
+    { l: 'Submitted', on: true },
+    { l: 'In review', on: item.status !== 'Pending' || f.replied },
+    { l: f.responseHours != null ? `Responded in ${f.responseHours < 1 ? '<1' : Math.round(f.responseHours)}h` : 'Responded', on: f.replied },
+    { l: 'Resolved', on: item.status === 'Resolved' },
+  ];
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]" aria-label="Status tracking">
+      {steps.map((s, i) => (
+        <span key={s.l} className="inline-flex items-center gap-1.5">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${s.on ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-100 text-neutral-400'}`}>{s.on && <Check size={10} />}{s.l}</span>
+          {i < steps.length - 1 && <span className="text-neutral-300">›</span>}
+        </span>
+      ))}
+      {f.escalated && <span className="inline-flex items-center gap-1 rounded-full bg-[#B8003F] px-2 py-0.5 font-semibold text-white"><ArrowUpCircle size={11} />Escalated to Management ({ESCALATE_DAYS}+ days)</span>}
+    </div>
+  );
+}
+=== END OF FILE: src/components/FeedbackTracker.tsx ===
+
+=== FILE: src/components/Sidebar.tsx ===
+import { Fragment } from 'react';
+import type { DockItem } from '@/components/Dock';
+
+/** Left navigation rail (desktop). Icons only; expands on hover/focus to show labels. */
+export default function Sidebar({ groups, active, onPick }: { groups: DockItem[][]; active: string; onPick: (id: string) => void }) {
+  return (
+    <nav aria-label="Main navigation" className="group fixed bottom-3 left-3 top-[4.25rem] z-40 hidden w-[3.75rem] flex-col gap-1 overflow-y-auto overflow-x-hidden rounded-3xl border border-white/30 bg-[#2B000E]/55 p-2 text-white shadow-2xl backdrop-blur-2xl transition-[width] duration-300 hover:w-52 focus-within:w-52 md:flex">
+      {groups.map((g, gi) => (
+        <Fragment key={gi}>
+          {gi > 0 && <hr className="mx-2 my-1 border-white/20" />}
+          {g.map((it) => (
+            <button key={it.id} type="button" onClick={() => onPick(it.id)} aria-current={active === it.id ? 'page' : undefined} title={it.label}
+              className={`flex h-11 shrink-0 items-center gap-3 rounded-2xl px-2.5 text-sm font-medium transition ${active === it.id ? 'bg-white text-[#B8003F] shadow' : 'text-white/85 hover:bg-white/15'}`}>
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center">{it.icon}</span>
+              <span className="whitespace-nowrap opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">{it.label}</span>
+            </button>
+          ))}
+        </Fragment>
+      ))}
+    </nav>
+  );
+}
+=== END OF FILE: src/components/Sidebar.tsx ===
+

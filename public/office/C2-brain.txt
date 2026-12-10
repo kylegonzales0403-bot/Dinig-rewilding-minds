@@ -1,0 +1,235 @@
+/* DINIG office · C2 behaviour brain. Load AFTER realism.js. Needs-based (Sims-style utility AI) + shift schedule + real-user presence. */
+(function () {
+  'use strict';
+  const O = window.__office;
+  if (!O || typeof agents === 'undefined' || window.__brain) return;
+  const PI = Math.PI, TAU = PI * 2, R = Math.random, rnd = (a, b) => a + R() * (b - a), pick = (a) => a[Math.floor(R() * a.length)], cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  const dAng = (a, b) => { let d = (b - a) % TAU; if (d > PI) d -= TAU; if (d < -PI) d += TAU; return d; };
+  const B = (window.__brain = { clock: 8 * 60 + 5, day: 1, speed: 1, live: {}, A: {}, occ: {} });
+  B.plan = (id, k) => plan(B.A[id], k);
+  const V = THREE.Vector3, Q = THREE.Quaternion, v1 = new V(), v2 = new V(), v3 = new V(), v4 = new V(), q1 = new Q(), q2 = new Q(), q3 = new Q(), DN = new V(0, -1, 0);
+  const ENTRY = [-5.8, 14.6], DOOR_IN = [-5.8, 11.6], TV = [6.7, 10.2];
+
+  /* ---------- 2-bone IK in world space ---------- */
+  function ik(L, tgt, pole) {
+    const j = L.sh || L.hip, e = L.el || L.kn;
+    j.parent.updateWorldMatrix(true, false); j.getWorldPosition(v1);
+    v2.copy(tgt).sub(v1); let d = v2.length(); const mx = L.L1 + L.L2 - 0.004; if (d > mx) { v2.multiplyScalar(mx / d); d = mx; } if (d < 0.08) d = 0.08;
+    v3.copy(v2).normalize();
+    const a = Math.acos(cl((L.L1 * L.L1 + d * d - L.L2 * L.L2) / (2 * L.L1 * d), -1, 1));
+    v4.crossVectors(v3, pole); if (v4.lengthSq() < 1e-6) v4.set(1, 0, 0); v4.normalize();
+    const up = v3.clone().applyAxisAngle(v4, a);                         // upper-limb direction
+    const el = v1.clone().addScaledVector(up, L.L1), fo = v1.clone().add(v2).sub(el).normalize();
+    j.parent.getWorldQuaternion(q1).invert(); q2.setFromUnitVectors(DN, up); j.quaternion.copy(q1.multiply(q2));
+    q3.copy(q2).invert().multiply(new Q().setFromUnitVectors(DN, fo)); e.quaternion.copy(q3);
+  }
+
+  /* ---------- places (smart objects) ---------- */
+  const SPOT = {
+    coffee: [[-16.6, 8.95, 0], [-15.5, 8.95, 0]], cooler: [[-15.4, -4.1, -PI / 2], [-15.4, -2.9, -PI / 2]], shelf: [[-17.2, 5.05, PI], [-16, 5.05, PI]],
+    board: [[-5.8, -12.2, PI], [-4.2, -12.2, PI]], feed: [[3.1, 12.4, PI], [4.9, 12.4, PI]], ping: [[-4, 10.5, PI / 2], [0, 10.5, -PI / 2]],
+    booth: [[15.5, -3, 0, [[13.6, -1.9], [15.5, -1.9]]], [15.5, 1, 0, [[13.6, 1.9], [15.5, 1.9]]]],
+    lounge: [[8.7, 8.05, 0, .55], [10.4, 8.05, 0, .55], [11.1, 9.2, 0, .55]],
+  };
+  SPOT.lounge.forEach((s) => { s[2] = Math.atan2(TV[0] - s[0], TV[1] - s[1]); });
+  const HUDDLE = [0, 1, 2, 3, 4, 5].map((k) => { const t = k * PI / 3, x = 2.95 * Math.cos(t), z = -6.5 + 2.95 * Math.sin(t); return [x, z, Math.atan2(-x, -6.5 - z), .61]; });
+  const take = (keys, make, id) => { for (let i = 0; i < keys.length; i++) { const k = keys[i]; if (!B.occ[k] || B.occ[k] === id) { B.occ[k] = id; return Object.assign({ key: k }, make(i)); } } return null; };
+  const spotOf = (name) => (id) => take(SPOT[name].map((_, i) => name + i), (i) => { const s = SPOT[name][i]; return { x: s[0], z: s[1], face: s[2], sh: s[3] && name === 'lounge' ? s[3] : 0, pre: s[3] && name === 'booth' ? s[3] : null }; }, id);
+  const free = (A) => { for (const k in B.occ) if (B.occ[k] === A.id) delete B.occ[k]; };
+  const seatOf = (A) => { const d = A.desk; if (!d) return take(['feed0', 'feed1'], (i) => ({ x: SPOT.feed[i][0], z: SPOT.feed[i][1], face: PI, sh: 0 }), A.id); B.occ['d' + d.id] = A.id; return { key: 'd' + d.id, x: d.x + Math.sin(d.a) * O.SIT, z: d.z + Math.cos(d.a) * O.SIT, face: d.a + PI, sh: .61 }; };
+
+  /* ---------- activities ---------- */
+  const T = {
+    work: ['Replying to employee feedback', 'Updating the engagement tracker', 'Drafting a virtual kapihan plan', 'Reviewing pulse survey results', 'Preparing onboarding checklist', 'Writing an announcement'],
+    coffee: ['Kape break', 'Brewing a fresh cup'], cooler: ['Hydration break'], lounge: ['Resting at Kapihan Lounge', 'Catching up on messages'], shelf: ['Checking the HR handbook', 'Reading policy files'],
+    board: ['Planning an engagement activity', 'Mapping the DINIG cycle'], call: ['On a call with an employee', 'Calling a manager about feedback'], feed: ['Reading feedback scrolls', 'Sorting anonymous suggestions'],
+    chat: ['Chatting with a teammate'], ping: ['Ping-pong team bonding'], huddle: ['Daily huddle'], out: ['Off shift'],
+  };
+  const DEF = {
+    work: { anim: 'work', dur: [80, 140], spot: (id) => seatOf(B.A[id]) }, coffee: { anim: 'coffee', dur: [18, 28], spot: spotOf('coffee') }, cooler: { anim: 'coffee', dur: [8, 12], spot: spotOf('cooler') },
+    lounge: { anim: 'lounge', dur: [30, 50], spot: spotOf('lounge') }, shelf: { anim: 'shelf', dur: [18, 30], spot: spotOf('shelf') }, board: { anim: 'board', dur: [28, 45], spot: spotOf('board') },
+    call: { anim: 'call', dur: [20, 32], spot: spotOf('booth') }, feed: { anim: 'feed', dur: [35, 55], spot: spotOf('feed') },
+    chat: { anim: 'chat', dur: [20, 32], spot: (id) => { const P = partner(B.A[id]); if (!P) return null; B.A[id].with = P; const f = P.ry + PI / 2; const x = P.x + Math.sin(f) * .95, z = P.z + Math.cos(f) * .95; return { key: 'c' + id, x, z, face: Math.atan2(P.x - x, P.z - z), sh: 0 }; } },
+    ping: { anim: 'ping', dur: [20, 32], spot: (id) => { const A = B.A[id], P = partner(A); if (!P) return null; const s = take(['ping0', 'ping1'], (i) => ({ x: SPOT.ping[i][0], z: SPOT.ping[i][1], face: SPOT.ping[i][2], sh: 0 }), id); if (!s) return null; A.with = P; P.forced = { k: 'ping', until: B.clock + 40, anim: 'ping', label: T.ping[0] }; const s2 = take(['ping0', 'ping1'], (i) => ({ x: SPOT.ping[i][0], z: SPOT.ping[i][1], face: SPOT.ping[i][2], sh: 0 }), P.id); if (!s2) { P.forced = null; return null; } P.pending = { act: 'ping', label: T.ping[0], dur: 40, k: 'ping' }; goto(P, s2); return s; } },
+  };
+  const SAY = { greet: ['Magandang umaga!', 'Good morning, team!', 'Morning! Kape muna?'], chat: ['Nabasa mo na ang bagong feedback?', 'Ready na ang pulse survey', 'Ano plano natin sa Kapihan?', 'Salamat sa tulong kahapon!', 'Na-acknowledge ko na yung concern', 'Kumusta ang WFH setup mo?', 'Review natin ang tracker later'], coffee: ['Ahh, kailangan ko to ☕', 'Isang kape pa!'], call: ['Hi, HR here. Ano po ang concern?', 'Noted po, aaksyunan namin'], huddle: ['Priorities for today', 'Open feedback: 3 pending', 'Let us close the loop'], ping: ['Nice shot!', 'Game point!'], done: ['Done! Next task'] };
+  const STAT = { work: 'working', feed: 'working', board: 'working', huddle: 'meeting', call: 'meeting', chat: 'meeting', walk: 'walking' };
+  const COL = { working: '#34d399', meeting: '#a78bfa', idle: '#fbbf24', walking: '#38bdf8' };
+  const sayLine = (A, k) => { if (B.clock - (A.said || -99) < 5 || !A.a.group.visible) return; A.said = B.clock; showChatBubble(A.a, pick(SAY[k])); };
+
+  function partner(A) { const c = Object.values(B.A).filter((P) => P !== A && P.st === 'do' && !P.live && !P.forced && !P.over && P.act === 'work' && P.a.group.visible); return c.length ? pick(c) : null; }
+
+  /* ---------- agent state ---------- */
+  function bind() {
+    agents.forEach((a, i) => {
+      let A = B.A[a.agent.id];
+      if (!A) { A = B.A[a.agent.id] = { id: a.agent.id, i, x: 0, z: 0, ry: 0, v: 0, vmax: rnd(1.15, 1.4), path: [], st: 'out', act: 'stand', label: '', sit: 0, sh: .61, ph: rnd(0, 6), t: rnd(0, 50), arrive: 8 * 60 + 5 + i * 3, tr: { soc: rnd(.5, 1.2), caf: rnd(.5, 1.3), foc: rnd(.6, 1.2) }, nd: { en: rnd(.7, 1), so: rnd(.4, .8), ca: rnd(.4, .8), hy: rnd(.5, .9) }, cool: {}, hl: new V(), hr: new V(), fl: new V(), fr: new V(), ok: false }; }
+      A.a = a; A.desk = O.desks[i] && i < 7 ? O.desks[i] : null; A.ok = false;
+      const s = agentStates[a.agent.id]; s.hold = Date.now() + 1e13; hide(A, A.st === 'out');
+      if (A.st !== 'out') { a.group.position.set(A.x, 0, A.z); } else { a.group.visible = false; a.label.visible = false; }
+    });
+  }
+  function hide(A, h) { A.a.group.visible = !h; A.a.label.visible = !h && labelsVisible; }
+  function enter(A, instant) {
+    free(A); A.st = 'think'; A.leave = false; hide(A, false); A.x = ENTRY[0]; A.z = ENTRY[1]; A.ry = PI; A.v = 0; A.path = []; A.forced = null; A.over = null; A.sit = 0;
+    if (instant) { const s = seatOf(A); if (s) { A.x = s.x; A.z = s.z; A.ry = s.face; A.sit = s.sh ? 1 : 0; A.sitT = s.sh ? 1 : 0; A.faceT = s.face; A.sh = s.sh || .61; A.st = 'do'; setAct(A, 'work', pick(T.work), rnd(40, 80)); return; } }
+    A.path = [{ x: DOOR_IN[0], z: DOOR_IN[1] }]; A.st = 'move'; A.pending = { act: 'stand', label: 'Clocking in', dur: .01, greet: true, k: 'in' }; A.spec = { x: DOOR_IN[0], z: DOOR_IN[1], face: PI, sh: 0 };
+  }
+  function setAct(A, act, label, dur) { A.act = act; A.label = label; A.until = B.clock + dur; A.t0 = A.t; if (act === 'chat' && A.with) { const P = A.with; P.over = { act: 'chat', until: A.until, with: A }; } if (['coffee', 'call', 'ping', 'huddle'].includes(act)) sayLine(A, act); }
+  function goto(A, sp) {
+    if (A.sit > .3) { const bx = A.x - Math.sin(A.ry) * .75, bz = A.z - Math.cos(A.ry) * .75; A.path = [{ x: bx, z: bz }]; } else A.path = [];
+    const pts = (sp.pre || []).concat([[sp.x, sp.z]]); let cx = A.path.length ? A.path[0].x : A.x, cz = A.path.length ? A.path[0].z : A.z;
+    pts.forEach((p) => { const seg = typeof pathTo === 'function' ? pathTo(cx, cz, p[0], p[1]) : [{ x: p[0], z: p[1] }]; A.path = A.path.concat(seg.map((s) => ({ x: s.x, z: s.z }))); cx = p[0]; cz = p[1]; });
+    A.spec = sp; A.st = 'move'; A.stuck = 0; A.act = 'walk';
+  }
+  function plan(A, k, label, dur, anim) { free(A); const D = DEF[k], sp = D.spot(A.id); if (!sp) return false; A.k = k; A.pending = { act: anim || D.anim, label: label || pick(T[k] || T.work), dur: dur || rnd(D.dur[0], D.dur[1]), k }; goto(A, sp); return true; }
+
+  /* ---------- decision making: utility AI ---------- */
+  function think(A) {
+    const n = A.nd, c = [['work', .3 + n.en * .45 * A.tr.foc], ['coffee', (1 - n.ca) * 1.5 * A.tr.caf], ['cooler', (1 - n.hy) * .9], ['lounge', (1 - n.en) * 1.1 - .1], ['chat', (1 - n.so) * 1.3 * A.tr.soc], ['shelf', .3], ['board', .3], ['call', .3], ['feed', .26], ['ping', (1 - n.so) * .5 * A.tr.soc]];
+    if (!A.desk) c[0][1] -= .3, c[8][1] += .6;
+    const sc = c.map(([k, s]) => [k, (A.cool[k] > B.clock ? -9 : s) - (k === A.k ? .45 : 0) + R() * .35]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    for (let i = 0; i < sc.length; i++) { const k = sc[i][0]; if (k !== 'work') A.cool[k] = B.clock + (k === 'chat' ? 30 : 50); if (plan(A, k)) return; }
+    plan(A, 'work');
+  }
+  const ROOM = { central: () => ({ x: 0, z: 3.5, face: 0, sh: 0 }), pulse: () => ({ x: -14.5, z: -6.6, face: PI, sh: 0 }), plan: () => ({ x: 13.6, z: -.6, face: PI / 2, sh: 0 }), wall: () => ({ x: 14, z: -10.4, face: PI, sh: 0 }) };
+  const ROOMACT = { central: ['stand', 'In Central Open Space'], pulse: ['stand', 'Checking Pulse Lab'], plan: ['board', 'Planning programs'], wall: ['stand', 'Reading Wall of Voices'], announce: ['board', 'Preparing an announcement'], desk: ['feed', 'Reading feedback scrolls'], impact: ['shelf', 'Reviewing impact data'], lounge: ['lounge', 'In Kapihan Lounge'] };
+  const ROOMDEF = { announce: 'board', desk: 'feed', impact: 'shelf', lounge: 'lounge' };
+  function liveGoal(A, L) {
+    free(A); let sp = null, act = 'work', label = L.task || 'Working in DINIG';
+    if (L.room && ROOMACT[L.room]) { act = ROOMACT[L.room][0]; label = L.task || ROOMACT[L.room][1]; const nm = ROOMDEF[L.room];
+      sp = nm ? DEF[nm].spot(A.id) : ROOM[L.room]();
+      if (!sp && nm) { const pn = nm === 'feed' ? 'feed' : nm === 'lounge' ? 'lounge' : nm; for (let i = 0; i < 3; i++) { const o = B.A[B.occ[pn + i]]; if (o && !o.live) { o.forced = null; o.over = null; o.st = 'think'; delete B.occ[pn + i]; break; } } sp = DEF[nm].spot(A.id); } }
+    else if (L.status === 'meeting') { act = 'huddle'; label = L.task || 'In a meeting'; sp = take(HUDDLE.map((_, i) => 'h' + i), (i) => ({ x: HUDDLE[i][0], z: HUDDLE[i][1], face: HUDDLE[i][2], sh: .61 }), A.id); }
+    else if (L.status === 'idle') { act = 'lounge'; label = 'On a break'; sp = DEF.lounge.spot(A.id); }
+    else if (L.status === 'away') { act = 'coffee'; label = 'Away from keyboard'; sp = DEF.coffee.spot(A.id); }
+    if (!sp) { act = 'work'; sp = seatOf(A) || { x: 0, z: 3.5, face: 0, sh: 0 }; }
+    A.pending = { act, label, dur: 1e4, k: 'live' }; goto(A, sp);
+  }
+
+  /* ---------- schedule ---------- */
+  const EV = [{ t: 9 * 60 + 30, d: 30, label: 'Daily huddle' }, { t: 15 * 60, d: 25, label: 'Feedback review huddle' }];
+  function runSchedule() {
+    const c = B.clock, ins = Object.values(B.A).filter((A) => !A.live && A.st !== 'out' && !A.leave);
+    EV.forEach((e, ei) => { const key = B.day + ':' + ei;
+      if (c >= e.t && c < e.t + 3 && B.ev !== key) { B.ev = key; const pres = ins[(B.day + ei) % Math.max(1, ins.length)];
+        ins.forEach((A, i) => { free(A); A.over = null; const hi = A === pres ? -1 : ins.filter((x) => x !== pres).indexOf(A);
+          const sp = A === pres ? take(['board0'], () => ({ x: SPOT.board[0][0], z: SPOT.board[0][1], face: PI, sh: 0 }), A.id) : take(['h' + hi], () => hi < 6 ? ({ x: HUDDLE[hi][0], z: HUDDLE[hi][1], face: HUDDLE[hi][2], sh: .61 }) : ({ x: 4.6, z: -9.6 + (hi - 6), face: Math.atan2(-4.6, 3.1 - (hi - 6)), sh: 0 }), A.id);
+          if (!sp) return; A.forced = { k: 'huddle', until: e.t + e.d, anim: A === pres ? 'board' : 'huddle', label: (A === pres ? 'Presenting: ' : '') + e.label }; A.pending = { act: A.forced.anim, label: A.forced.label, dur: e.d, k: 'huddle' }; goto(A, sp); }); } });
+    ins.forEach((A) => { const lt = 12 * 60 + 4 + A.i * 7; if (c >= lt && c < lt + 3 && A.lunch !== B.day && !A.forced) { A.lunch = B.day; A.over = null; plan(A, 'lounge', 'Lunch break', 40); A.nd.en = 1; } });
+    Object.values(B.A).forEach((A) => { if (!A.live && A.st !== 'out' && !A.leave && c >= 17 * 60 + A.i * 3) { A.leave = true; A.forced = null; A.over = null; free(A); A.pending = { act: 'stand', label: 'Clocking out', dur: .01, k: 'out', exit: true }; goto(A, { x: DOOR_IN[0], z: DOOR_IN[1], face: PI, sh: 0, pre: [] }); } });
+    Object.values(B.A).forEach((A) => { if (A.st === 'out' && !A.live && c >= A.arrive && c < 16 * 60) enter(A); });
+    if (c >= 17 * 60 + 40) { B.clock = 7 * 60 + 58; B.day++; Object.values(B.A).forEach((A) => { A.arrive = 8 * 60 + A.i * 3 + (B.clock < 8 * 60 ? 2 : 0); A.leave = false; A.lunch = 0; }); }
+  }
+
+  /* ---------- per-frame update ---------- */
+  function arrived(A) {
+    const p = A.pending || { act: 'stand', label: '', dur: 5 }, sp = A.spec || {};
+    if (p.exit) { hide(A, true); A.st = 'out'; free(A); A.leave = false; return; }
+    A.st = 'do'; A.sh = sp.sh || .61; A.sitT = sp.sh ? 1 : 0; A.faceT = sp.face; setAct(A, p.act, p.label, p.dur); A.pk = p.k;
+    if (p.greet) { sayLine(A, 'greet'); A.wave = 1.6; }
+  }
+  function step(A, dt) {
+    if (A.st === 'out') return;
+    const L = B.live[A.id], now = Date.now(); A.live = !!(L && now - L.at < 45000);
+    const key = A.live ? L.status + '|' + (L.room || '') + '|' + (L.task || '') : '';
+    if (A.live) { if (key !== A.lkey) { A.lkey = key; A.forced = null; A.over = null; liveGoal(A, L); } } else if (A.lkey) { A.lkey = ''; A.st = 'think'; }
+    if (A.hold && A.hold.until > now) { if (A.hold.k !== A.hk) { A.hk = A.hold.k; A.forced = null; A.over = null; free(A); A.pending = { act: A.hold.act, label: A.hold.label, dur: 1e4, k: 'hold' }; goto(A, A.hold.sp); } } else if (A.hold) { A.hold = null; A.hk = null; A.st = 'think'; }
+    A.t += dt; const dm = dt * B.speed;
+    A.nd.en = Math.max(0, A.nd.en - .0008 * dm * (A.act === 'work' ? 1 : -2)); A.nd.so = Math.max(0, A.nd.so - .0009 * dm * A.tr.soc); A.nd.ca = Math.max(0, A.nd.ca - .0016 * dm * A.tr.caf); A.nd.hy = Math.max(0, A.nd.hy - .0012 * dm);
+    if (A.act === 'coffee') { A.nd.ca = Math.min(1, A.nd.ca + .02 * dm); A.nd.hy = Math.min(1, A.nd.hy + .012 * dm); } if (A.act === 'chat' || A.act === 'ping' || A.act === 'huddle') A.nd.so = Math.min(1, A.nd.so + .02 * dm); if (A.act === 'lounge') A.nd.en = Math.min(1, A.nd.en + .02 * dm);
+    if (A.st === 'think') { if (A.live) liveGoal(A, L); else think(A); }
+    else if (A.st === 'move') {
+      A.sitT = 0; if (A.sit > .4) { A.sit += (0 - A.sit) * cl(dt * 4, 0, 1); return; }
+      const g = A.path[0]; if (!g) { arrived(A); return; }
+      let dx = g.x - A.x, dz = g.z - A.z; const dist = Math.hypot(dx, dz), last = A.path.length === 1, want = A.vmax * (last ? cl(dist / .9, .22, 1) : 1);
+      const ta = Math.atan2(dx, dz), turn = dAng(A.ry, ta); A.ry += turn * cl(dt * 7, 0, 1); A.v += (want * (Math.abs(turn) > 1.2 ? .25 : 1) - A.v) * cl(dt * 5, 0, 1);
+      A.x += Math.sin(A.ry) * A.v * dt; A.z += Math.cos(A.ry) * A.v * dt;
+      Object.values(B.A).forEach((P) => { if (P === A || P.st === 'out' || P.sit > .3) return; const ex = A.x - P.x, ez = A.z - P.z, d = Math.hypot(ex, ez); if (d < .6 && d > .001) { A.x += ex / d * (.6 - d) * dt * 2; A.z += ez / d * (.6 - d) * dt * 2; } });
+      A.ph += dt * A.v * 4.2; A.stuck = A.v < .15 ? A.stuck + dt : 0;
+      if (dist < (last ? .07 : .45) || A.stuck > 3.5) { if (A.stuck > 3.5) { A.x = g.x; A.z = g.z; } A.path.shift(); if (!A.path.length) arrived(A); }
+    } else if (A.st === 'do') {
+      A.v *= .85; const tgt = A.over && A.over.with ? Math.atan2(A.over.with.x - A.x, A.over.with.z - A.z) : A.act === 'chat' && A.with ? Math.atan2(A.with.x - A.x, A.with.z - A.z) : A.faceT;
+      if (tgt != null) A.ry += dAng(A.ry, tgt) * cl(dt * 5, 0, 1);
+      if (A.act === 'chat' || (A.over && A.over.act === 'chat')) { if (Math.floor(A.t / 6) !== Math.floor((A.t - dt) / 6) && Math.sin(A.t * .7 + A.i) > 0) sayLine(A, 'chat'); }
+      if (A.act === 'huddle' && Math.floor(A.t / 9) !== Math.floor((A.t - dt) / 9) && A.i % 3 === 0) sayLine(A, 'huddle');
+      if (A.over && B.clock >= A.over.until) A.over = null;
+      const done = A.forced ? B.clock >= A.forced.until : (A.live || A.hold) ? false : B.clock >= A.until;
+      if (done) { if (A.with && A.with.over && A.with.over.with === A) A.with.over = null; A.with = null; if (A.forced) { A.forced = null; } if (A.act === 'work' || A.act === 'feed') sayLine(A, 'done'); A.st = 'think'; free(A); }
+    }
+    A.sit += ((A.st === 'do' && A.sitT ? 1 : 0) - A.sit) * cl(dt * 4, 0, 1);
+  }
+
+  /* ---------- pose + animation ---------- */
+  const P = { l: new V(), r: new V(), fl: new V(), fr: new V(), pl: new V(), pr: new V() };
+  function pose(A, dt) {
+    const a = A.a, sk = a.sk, g = a.group, t = A.t, k = cl(dt * 9, 0, 1), sitting = A.sit > .5, mv = A.st === 'move', act = mv ? 'walk' : A.over ? A.over.act : A.act, sp = cl(A.v / 1.2, 0, 1);
+    let lean = 0, twist = 0, hp = 0, hy = 0, talk = 0, prop = null, ph = A.ph; const wv = (x, y, z) => ({ x, y, z });
+    let hl = wv(-.2, .8, .05), hr = wv(.2, .8, .05); const sw = Math.sin(t * 1.3) * .02;
+    if (mv) { const s = Math.sin(ph) * .24 * sp; hl = wv(-.22, .85, -s); hr = wv(.22, .85, s); lean = .06 * sp; }
+    else if (act === 'work') { const ty = Math.sin(t * 17) * .012, tx = Math.sin(t * 11) * .02; hl = wv(-.12 + tx, .95 + ty, .55); hr = wv(.12 - tx, .95 - ty, .55); lean = .14; hp = .22 + (Math.sin(t * .4) > .9 ? -.2 : 0); hy = Math.sin(t * .3) * .08; if (Math.sin(t * .13 + A.i) > .96) { hr = wv(.02, 1.4, .2); prop = 'mug'; } }
+    else if (act === 'coffee') { const c = (t % 6) / 6, up = c > .35 && c < .6; hr = up ? wv(.02, 1.42, .2) : wv(.2, 1.08, .3); hl = wv(-.22, .98, .1); prop = 'mug'; hp = up ? -.15 : .05; }
+    else if (act === 'chat' || act === 'huddle' && A.pk !== 'live') { const sp2 = Math.sin(t * .7 + A.i * 2) > 0; if (sp2) { hr = wv(.3, 1.15 + Math.sin(t * 3) * .1, .35 + Math.sin(t * 2.2) * .08); hl = wv(-.25, 1.0, .25); talk = 1; twist = Math.sin(t * 1.5) * .12; } else { hp = Math.sin(t * 1.6) * .08; } if (act === 'huddle') { hr.y = Math.min(hr.y, 1.05); hl = wv(-.2, sitting ? .95 : 1, .4); } }
+    else if (act === 'huddle') { hl = wv(-.2, .98, .42); hr = wv(.2, .98, .42); lean = .08; hp = .15; }
+    else if (act === 'board') { hr = wv(.1 + Math.sin(t * 1.5) * .16, 1.5 + Math.sin(t * 2.3) * .08, .52); hl = wv(-.2, .9, .1); lean = .05; hy = -.1; talk = A.pk === 'huddle' ? Math.abs(Math.sin(t * .8)) > .5 ? 1 : 0 : 0; }
+    else if (act === 'shelf') { const c = Math.sin(t * .5) > 0; hr = c ? wv(.18, 1.5, .5) : wv(.1, 1.25, .32); hl = c ? wv(-.2, .9, .1) : wv(-.1, 1.2, .3); prop = c ? null : 'paper'; hp = c ? -.1 : .3; }
+    else if (act === 'call') { hr = wv(.1, 1.6, .06); hl = wv(-.22, 1.1, .14); talk = Math.sin(t * .9) > -.3 ? 1 : 0; hp = .05; hy = Math.sin(t * .5) * .2; twist = Math.sin(t * .4) * .1; }
+    else if (act === 'lounge') { hl = wv(-.08, 1.0, .3); hr = wv(.08, 1.0, .3); prop = 'phone'; lean = -.18; hp = .32; }
+    else if (act === 'feed') { hr = wv(.15 + Math.sin(t * 1.2) * .05, 1.1, .45); hl = wv(-.2, 1.1, .4); lean = .1; hp = .4; if (Math.sin(t * .3) > .3) prop = 'paper'; }
+    else if (act === 'ping') { const c = A.t * 3.2; hr = wv(.3 + Math.cos(c) * .2, 1.15 + Math.sin(c) * .1, .4 + Math.sin(c) * .25); hl = wv(-.25, 1.0, .2); lean = .12; twist = Math.sin(c) * .3; }
+    else { hl = wv(-.22 + sw, .82, .06); hr = wv(.22 - sw, .82, .06); hy = Math.sin(t * .4 + A.i) * .3; hp = Math.sin(t * .3) * .05; }
+    if (A.wave > 0) { A.wave -= dt; hr = wv(.28, 1.72 + Math.sin(t * 10) * .05, .1); }
+    if (A.talkUntil && A.talkUntil > Date.now()) { talk = 1; hr = wv(.3, 1.15 + Math.sin(t * 3) * .1, .35); }
+    // foot targets
+    let fl = wv(-.1, .06, 0), fr = wv(.1, .06, 0);
+    if (mv) { const s = Math.sin(ph), s2 = Math.sin(ph + PI); fl = wv(-.1, .06 + Math.max(0, Math.cos(ph)) * .13 * sp, s * .3 * sp); fr = wv(.1, .06 + Math.max(0, Math.cos(ph + PI)) * .13 * sp, s2 * .3 * sp); }
+    else if (sitting) { fl = wv(-.12, .06, .4); fr = wv(.12, .06, .4); }
+    const sh = A.sh || .61, hipY = .92 + (sh + .07 - .92) * A.sit - (mv ? .012 - Math.cos(ph * 2) * .01 * sp : 0);
+    sk.hips.position.y = hipY; sk.hips.position.z = -.06 * A.sit; sk.chest.rotation.x += (lean - sk.chest.rotation.x) * k; sk.chest.rotation.y += (twist - sk.chest.rotation.y) * k;
+    sk.neck.rotation.x += (hp - sk.neck.rotation.x) * k; sk.neck.rotation.y += (cl(hy, -.9, .9) - sk.neck.rotation.y) * k;
+    sk.mouth.scale.y = 1 + talk * Math.abs(Math.sin(t * 14)) * 2.5; a.blinkTimer -= dt; if (a.blinkTimer < 0) { sk.eyes.scale.y = .1; if (a.blinkTimer < -.12) { a.blinkTimer = rnd(2.5, 5); sk.eyes.scale.y = 1; } }
+    g.position.set(A.x, 0, A.z); g.rotation.y = A.ry; g.updateMatrixWorld(true);
+    if (!A.ok) { A.ok = true; A.hl.set(hl.x, hl.y, hl.z); A.hr.set(hr.x, hr.y, hr.z); A.fl.set(fl.x, fl.y, fl.z); A.fr.set(fr.x, fr.y, fr.z); }
+    const L = (o, p) => o.lerp(v1.set(p.x, p.y, p.z), k);
+    L(A.hl, hl); L(A.hr, hr); L(A.fl, fl); L(A.fr, fr);
+    const gw = (v) => g.localToWorld(v.clone()), gq = g.quaternion;
+    P.pl.set(-.6, -1, -.3).applyQuaternion(gq); P.pr.set(.6, -1, -.3).applyQuaternion(gq);
+    ik(sk.armL, gw(A.hl), P.pl); ik(sk.armR, gw(A.hr), P.pr);
+    P.fl.set(-.1, .15, 1).applyQuaternion(gq); P.fr.set(.1, .15, 1).applyQuaternion(gq); ik(sk.legL, gw(A.fl), P.fl); ik(sk.legR, gw(A.fr), P.fr);
+    ['mug', 'phone', 'paper'].forEach((n) => { a.props[n].visible = n === prop; });
+    a.act = act; a.sit = A.sit; const live = A.live; a.ring.material.opacity = live ? .55 + Math.sin(t * 3) * .25 : 0;
+    const status = STAT[mv ? 'walk' : act] || 'idle', lab = A.st === 'out' ? '' : mv ? (A.pending && A.pending.label ? 'Heading: ' + A.pending.label : 'Walking') : (A.over && A.over.act === 'chat' ? 'Chatting with a teammate' : A.label);
+    const s = agentStates[A.id]; if (s) { s.status = status; s.task = lab; s.currentX = A.x; s.currentZ = A.z; s.hold = Date.now() + 1e13; }
+    a.setTag(lab, COL[status], live);
+    a.label.position.set(A.x, 2.35 + (A.sit > .5 ? -.1 : 0), A.z); a.label.visible = labelsVisible && g.visible;
+  }
+
+  /* ---------- hooks into the legacy file ---------- */
+  const origBubble = window.showChatBubble, CANNED = ['Nice work!', 'LGTM', 'Can you review?', 'On it', 'Coffee?', 'Standup?', 'Synced'];
+  window.showChatBubble = function (a, text) { if (CANNED.indexOf(text) >= 0) return; origBubble(a, text); };
+  const origCmd = window.handleCommand;
+  window.setHold = function () {};
+  window.handleCommand = function (m) {
+    if (!m || typeof m !== 'object') return;
+    const A = B.A[m.id];
+    if (m.type === 'presence' && Array.isArray(m.peers)) { const seen = {}; m.peers.forEach((p) => { if (!B.A[p.id]) return; seen[p.id] = 1; B.live[p.id] = { status: p.status, room: p.room, task: p.task, at: Date.now() }; if (B.A[p.id].st === 'out') enter(B.A[p.id], true); }); Object.keys(B.live).forEach((id) => { if (!seen[id]) delete B.live[id]; }); return; }
+    if (m.type === 'chat' && A && typeof m.text === 'string') { A.talkUntil = Date.now() + 2500; return origCmd(m); }
+    if (m.type === 'task' && A) { A.hold = { until: Date.now() + (m.ms || 9000), k: 't' + Date.now(), act: 'work', label: String(m.task || 'Working'), sp: seatOf(A) || { x: 0, z: 3.5, face: 0, sh: 0 } }; if (A.st === 'out') enter(A, true); return; }
+    if (m.type === 'goRoom' && A && ROOMACT[m.room]) { const sp = ROOMDEF[m.room] ? DEF[ROOMDEF[m.room]].spot(A.id) : ROOM[m.room](); if (sp) A.hold = { until: Date.now() + (m.ms || 9000), k: 'r' + Date.now(), act: ROOMACT[m.room][0], label: m.task || ROOMACT[m.room][1], sp }; return; }
+    if (m.type === 'walkTo' && A && B.A[m.target]) { const T2 = B.A[m.target], f = T2.ry + PI / 2, x = T2.x + Math.sin(f) * .95, z = T2.z + Math.cos(f) * .95; A.with = T2; A.hold = { until: Date.now() + (m.ms || 8000), k: 'w' + Date.now(), act: 'chat', label: m.task || 'Walking over to chat', sp: { x, z, face: Math.atan2(T2.x - x, T2.z - z), sh: 0 } }; return; }
+    if (m.type === 'feedback') { if (O.led) { O.led.material.color.set(0xffb020); setTimeout(() => O.led.material.color.set(0x16a34a), 4000); } return; }
+    origCmd(m); if (m.type === 'agents') { bind(); }
+  };
+
+  /* ---------- main loop ---------- */
+  let sec = 0, fail = false;
+  window.animateAgents = function (dt) {
+    if (fail) return;
+    try {
+      B.clock += dt * B.speed; runSchedule(); Object.values(B.A).forEach((A) => { step(A, dt); if (A.st !== 'out') pose(A, dt); });
+      sec += dt; if (sec > 1) { sec = 0; const h = Math.floor(B.clock / 60), m = Math.floor(B.clock % 60), c = B.clock, ph = c < 8.5 * 60 ? 'Clock-in' : c >= 9.5 * 60 && c < 10 * 60 ? 'Daily huddle' : c >= 12 * 60 && c < 13 * 60 ? 'Lunch break' : c >= 15 * 60 && c < 15.5 * 60 ? 'Feedback review' : c >= 17 * 60 ? 'Clock-out' : 'Focus time';
+        const ts = (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m; O.clock(ts, 'Day ' + B.day + ' · ' + ph); post({ type: 'clock', time: ts, day: B.day, phase: ph }); }
+    } catch (e) { fail = true; console.error('brain failed', e); }
+  };
+  bind();
+})();

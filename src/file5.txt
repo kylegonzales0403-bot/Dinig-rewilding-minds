@@ -1,0 +1,182 @@
+FILE 5 of 5
+
+=== FILE: src/App.tsx ===
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Search, HelpCircle, Menu, Lock, Mic, MicOff, Video, VideoOff, MonitorUp, Maximize, X, LayoutGrid } from 'lucide-react';
+import Office3D from './components/Office3D';
+import type { OfficeHandle, OfficeAgent, OfficePerson } from './components/Office3D';
+import { COORDS, ROOMS, CYCLE, KUDOS0, useLocal } from './data/dinig';
+import type { Coord, Role, Kudo, Room } from './data/dinig';
+import { ProfileCard, KudosCard, Card, H, Stat } from './components/OfficeCards';
+import { MainDash, CommDash, FeedbackDash, PulseDash } from './components/DashA';
+import { PlannerDash, ImpactDash, LoungeDash, WallDash } from './components/DashB';
+
+const TABS = ['Overview', 'People', 'Team', 'Kudos', 'Virtual Office', 'Insights', 'Programs'];
+const WHERE: Record<string, string> = { working: 'At my desk', meeting: 'Meeting room', walking: 'Walking around', idle: 'Kapihan Lounge' };
+
+function Dash({ id, role }: { id: string; role: Role }) {
+  switch (id) {
+    case 'central': return <MainDash />;
+    case 'announce': return <CommDash />;
+    case 'desk': return <FeedbackDash role={role} />;
+    case 'pulse': return <PulseDash />;
+    case 'plan': return <PlannerDash />;
+    case 'impact': return <ImpactDash />;
+    case 'lounge': return <LoungeDash />;
+    default: return <WallDash />;
+  }
+}
+
+export default function App() {
+  const [tab, setTab] = useState('Virtual Office');
+  const [role, setRole] = useState<Role>('Coordinator');
+  const [people, setPeople] = useState<OfficePerson[]>([]);
+  const [sel, setSel] = useState<Coord | null>(null);
+  const [kudosFor, setKudosFor] = useState<Coord | null>(null);
+  const [beans, setBeans] = useLocal<number>('dinig.beans', 400);
+  const [kudos, setKudos] = useLocal<Kudo[]>('dinig.kudos', KUDOS0);
+  const [prompt, setPrompt] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [toast, setToast] = useState('');
+  const [floats, setFloats] = useState<{ id: number; t: string }[]>([]);
+  const [menu, setMenu] = useState(false);
+  const [rooms, setRooms] = useState(true);
+  const [q, setQ] = useState('');
+  const [mic, setMic] = useState(false);
+  const [cam, setCam] = useState(false);
+  const [share, setShare] = useState(false);
+  const [step, setStep] = useState(0);
+  const office = useRef<OfficeHandle | null>(null);
+
+  const say = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(''), 2800); }, []);
+  const stat = (id: string) => people.find((p) => p.id === id);
+  const room = (id: string | null): Room | undefined => ROOMS.find((r) => r.id === id);
+  const tryEnter = (r: Room) => (r.roles.includes(role) ? setPrompt(r.id) : say(`🔒 ${r.name} needs the HR Manager/Supervisor or Management role.`));
+
+  useEffect(() => {
+    const h = () => {
+      const c = COORDS[Math.floor(Math.random() * COORDS.length)];
+      office.current?.setAgentTask(c.id, 'Delivering a feedback scroll to the Dinig Desk');
+      say('📜 Scroll sent to the Management Office. A reply will fly back.');
+      window.setTimeout(() => say('📜 A response scroll with a wax seal arrived!'), 7000);
+    };
+    window.addEventListener('dinig:feedback', h);
+    return () => window.removeEventListener('dinig:feedback', h);
+  }, [say]);
+  useEffect(() => { const t = window.setInterval(() => setStep((s) => (s + 1) % 6), 2500); return () => window.clearInterval(t); }, []);
+
+  const onSelect = (a: OfficeAgent) => { const c = COORDS.find((x) => x.id === a.id); if (c) { setSel(c); setKudosFor(null); } };
+  const sendKudos = (n: number, msg: string) => {
+    if (!kudosFor) return;
+    setBeans(beans - n); setKudos([{ id: Date.now(), to: kudosFor.name, n, msg }, ...kudos]);
+    const id = Date.now(); setFloats((f) => [...f, { id, t: `+${n} 🫘 ${kudosFor.name}` }]);
+    window.setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 1800);
+    setKudosFor(null); say(`Kudos sent to ${kudosFor.name}!`);
+  };
+  const nearby = people.filter((p) => p.status === 'meeting' || p.status === 'idle').length;
+  const tiles = [{ n: 'You', e: '🧑', c: '#F2A93B', me: true }, ...COORDS.filter((c) => stat(c.id)?.status === 'meeting').slice(0, 2).map((c) => ({ n: c.name, e: c.emoji, c: c.color, me: false }))];
+  const ctl = (on: boolean) => `flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold ${on ? 'bg-amber-300 text-amber-950' : 'bg-white/90 text-slate-700'}`;
+
+  const sidebar = (
+    <aside className="flex h-full w-56 shrink-0 flex-col gap-3 overflow-hidden border-r border-slate-200 bg-white p-3 text-sm">
+      <div className="flex items-center gap-2"><div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-200">🧑</div><div><div className="font-bold">You</div><div className="text-[11px] text-slate-500">{role === 'Coordinator' ? 'HR Coordinator' : role}</div></div></div>
+      <div><div className="mb-1 text-[11px] font-bold tracking-wider text-slate-400">PUBLIC CHATS</div>
+        <button className="block w-full rounded-lg px-2 py-1.5 text-left hover:bg-slate-100" onClick={() => say('Everyone chat opened (simulated)')}>🌐 Everyone</button>
+        <button className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-100" onClick={() => say('Nearby chat opened (simulated)')}>📍 Nearby <span className="text-xs text-slate-400">{nearby}</span></button></div>
+      <div className="flex min-h-0 flex-1 flex-col"><div className="mb-1 text-[11px] font-bold tracking-wider text-slate-400">ONLINE COWORKERS ({COORDS.length})</div>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="mb-2 rounded-lg border border-slate-200 px-2 py-1 text-xs" />
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
+          {COORDS.filter((c) => c.name.toLowerCase().includes(q.toLowerCase())).map((c) => (
+            <button key={c.id} onClick={() => { setSel(c); office.current?.selectAgent(c.id); }} className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left hover:bg-slate-100">
+              <span className="relative flex h-8 w-8 items-center justify-center rounded-full" style={{ background: c.color + '33' }}>{c.emoji}<i className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-white bg-emerald-500" /></span>
+              <span className="min-w-0"><span className="block truncate text-xs font-semibold">{c.name}</span><span className="block truncate text-[11px] text-slate-400">{WHERE[stat(c.id)?.status ?? 'idle'] ?? 'Online'}</span></span>
+            </button>))}
+        </div></div>
+    </aside>
+  );
+
+  const page = (el: React.ReactNode) => <main className="min-h-0 flex-1 overflow-y-auto p-4"><div className="mx-auto max-w-3xl space-y-4">{el}</div></main>;
+  const locked = (t: string) => <Card><H>🔒 {t}</H><p className="text-sm text-slate-500">Switch the demo role to HR Manager or Management in the top bar to view this.</p></Card>;
+
+  return (
+    <div className="flex h-screen flex-col bg-slate-50 text-slate-800">
+      <style>{'@keyframes dFloat{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-70px)}}@media (prefers-reduced-motion:reduce){.dfl{animation:none!important}}'}</style>
+      <header className="flex items-center gap-2 bg-black px-3 py-2 text-white">
+        <button className="md:hidden" onClick={() => setMenu(!menu)} aria-label="Menu"><Menu size={20} /></button>
+        <div className="flex items-center gap-1.5"><span className="rounded-lg bg-amber-300 px-2 py-0.5 text-sm font-extrabold text-black">DINIG</span><span className="rounded-full bg-white/20 px-1.5 text-[10px]">Beta</span></div>
+        <nav className="flex min-w-0 flex-1 gap-1 overflow-x-auto">{TABS.map((t) => <button key={t} onClick={() => setTab(t)} className={`whitespace-nowrap rounded-lg px-3 py-1 text-xs ${tab === t ? 'font-bold text-white' : 'text-white/60 hover:text-white'}`}>{t}</button>)}</nav>
+        <Search size={16} className="hidden sm:block" /><HelpCircle size={16} className="hidden sm:block" />
+        <select value={role} onChange={(e) => { setRole(e.target.value as Role); setOpen(null); }} aria-label="Demo role" className="rounded-lg bg-white/15 px-1 py-1 text-[11px] text-white">
+          <option className="text-black" value="Coordinator">HR Coordinator</option><option className="text-black" value="Manager">HR Manager / Supervisor</option><option className="text-black" value="Management">Management</option></select>
+      </header>
+
+      {tab === 'Virtual Office' && (
+        <div className="relative flex min-h-0 flex-1">
+          <div className="hidden md:block">{sidebar}</div>
+          {menu && <div className="absolute inset-y-0 left-0 z-30 shadow-2xl md:hidden">{sidebar}</div>}
+          <div className="relative min-w-0 flex-1">
+            <div className="absolute inset-0"><Office3D agents={COORDS} onSelectAgent={onSelect} onChange={setPeople} onReady={(h) => (office.current = h)} /></div>
+            <div className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 gap-2">
+              {tiles.map((t) => (
+                <div key={t.n} className={`flex h-20 w-28 flex-col items-center justify-center rounded-xl text-3xl ${t.me ? 'ring-2 ring-amber-300' : ''}`} style={{ background: t.c + '55', backdropFilter: 'blur(4px)' }}>
+                  {t.e}<span className="mt-1 flex items-center gap-1 rounded bg-black/60 px-1.5 text-[10px] text-white"><MicOff size={9} />{t.n}</span></div>))}
+            </div>
+            <div className="absolute left-3 top-3 z-10 space-y-2">
+              {sel && <ProfileCard c={sel} status={stat(sel.id)?.status ?? 'idle'} task={stat(sel.id)?.task ?? 'Online'} onClose={() => { setSel(null); setKudosFor(null); }} onKudos={() => setKudosFor(sel)} onToast={say} />}
+              {kudosFor && <KudosCard name={kudosFor.name} beans={beans} onSend={sendKudos} onClose={() => setKudosFor(null)} />}
+            </div>
+            <div className="absolute right-3 top-3 z-10 w-60">
+              <button onClick={() => setRooms(!rooms)} className="mb-1 ml-auto flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-bold shadow"><LayoutGrid size={13} />Rooms</button>
+              {rooms && <div className="rounded-2xl bg-white p-2 shadow-xl">{ROOMS.map((r) => { const lk = !r.roles.includes(role); return (
+                <button key={r.id} onClick={() => tryEnter(r)} className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-slate-100 ${lk ? 'text-slate-400' : ''}`}>
+                  <span>{r.emoji}</span><span className="min-w-0 flex-1 truncate font-semibold">{r.name}</span>{lk ? <Lock size={12} /> : <span className="rounded bg-emerald-100 px-1 text-[10px] text-emerald-700">{r.step}</span>}</button>); })}</div>}
+            </div>
+            <div className="pointer-events-none absolute bottom-16 left-1/2 z-10 -translate-x-1/2">{floats.map((f) => <div key={f.id} className="dfl rounded-full bg-amber-300 px-3 py-1 text-sm font-extrabold text-amber-950" style={{ animation: 'dFloat 1.8s ease-out forwards' }}>{f.t}</div>)}</div>
+            <div className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-full bg-black/70 px-3 py-2 text-white backdrop-blur">
+              <span className="px-2 text-xs">Public space · {nearby} people around you</span>
+              <button className={ctl(mic)} onClick={() => setMic(!mic)}>{mic ? <Mic size={13} /> : <MicOff size={13} />}{mic ? 'Mute' : 'Unmute'}</button>
+              <button className={ctl(cam)} onClick={() => setCam(!cam)}>{cam ? <Video size={13} /> : <VideoOff size={13} />}Activate camera</button>
+              <button className={ctl(share)} onClick={() => setShare(!share)}><MonitorUp size={13} />Share screen</button>
+              <button className={ctl(false)} onClick={() => { try { void document.documentElement.requestFullscreen(); } catch { say('Fullscreen is not available'); } }}><Maximize size={13} />Fullscreen</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'Overview' && page(<>
+        <div><h1 className="text-2xl font-extrabold">What happens after everyone communicates?</h1><p className="text-sm text-slate-500">The people responsible for making employees feel heard also deserve to be heard.</p></div>
+        <div className="grid grid-cols-3 gap-3"><Stat v="48" l="Feedback received" /><Stat v="42" l="Acknowledged" /><Stat v="28" l="Action implemented" /></div>
+        <Card><H>The DINIG cycle</H>
+          <div className="space-y-2">{CYCLE.map((c, i) => (
+            <button key={c.k} onClick={() => { const r = room(c.room); if (r) { setTab('Virtual Office'); tryEnter(r); } }} className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left ${step === i ? 'animate-pulse border-emerald-500 bg-emerald-50' : 'border-slate-200'}`}>
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-xs font-extrabold text-white">{i + 1}</span>
+              <span><b>{c.k}</b> · {c.en}<span className="block text-xs text-slate-500">{c.d}</span><span className="text-[11px] text-emerald-700">Room: {room(c.room)?.name}</span></span>{i < 5 && <span className="ml-auto text-slate-300">↓</span>}</button>))}</div>
+          <p className="mt-3 text-center text-xs font-bold text-emerald-700">↻ Continuous workplace improvement</p></Card></>)}
+
+      {tab === 'People' && page(<div className="grid gap-3 sm:grid-cols-2">{COORDS.map((c) => <Card key={c.id}><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-full text-2xl" style={{ background: c.color + '33' }}>{c.emoji}</span><div><b>{c.name}</b><div className="text-xs text-slate-500">{c.role} · {c.team}</div><div className="text-[11px] text-slate-400">{stat(c.id)?.task ?? 'Online'}</div></div></div></Card>)}</div>)}
+
+      {tab === 'Team' && page(<>{['Onboarding', 'Culture', 'Payroll Support', 'Recruitment'].map((t) => <Card key={t}><H>{t}</H><div className="flex flex-wrap gap-2 text-sm">{COORDS.filter((c) => c.team === t).map((c) => <span key={c.id} className="rounded-full bg-slate-100 px-2 py-1">{c.emoji} {c.name}</span>)}</div></Card>)}</>)}
+
+      {tab === 'Kudos' && page(<>
+        <Stat v={`${beans} 🫘`} l="Kape beans left to give" tone="b" />
+        <Card><H>Kudos feed</H>{kudos.map((k) => <div key={k.id} className="mb-2 border-b border-slate-100 pb-2 text-sm"><b>{k.to}</b> received <b>{k.n} 🫘</b><div className="text-xs text-slate-500">“{k.msg}”</div></div>)}<p className="text-xs text-slate-400">Send kudos by clicking a person in the Virtual Office.</p></Card></>)}
+
+      {tab === 'Insights' && page(role === 'Coordinator' ? locked('Insights are for HR Managers and Management') : <><PulseDash /><ImpactDash /></>)}
+      {tab === 'Programs' && page(<PlannerDash />)}
+
+      {prompt && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40" role="dialog" aria-modal="true">
+          <div className="w-72 rounded-2xl bg-white p-5 text-center shadow-2xl"><div className="text-3xl">{room(prompt)?.emoji}</div><div className="mt-1 text-lg font-bold">Enter {room(prompt)?.name}?</div>
+            <div className="mt-3 flex justify-center gap-2"><button className="rounded-xl bg-slate-100 px-4 py-2 text-sm" onClick={() => setPrompt(null)}>Stay here</button><button className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white" onClick={() => { setOpen(prompt); setPrompt(null); }}>Enter</button></div></div></div>)}
+      {open && (
+        <div className="fixed inset-y-0 right-0 z-40 flex w-full max-w-xl flex-col bg-white shadow-2xl" role="dialog" aria-label={room(open)?.name}>
+          <div className="flex items-center justify-between border-b border-slate-200 p-3"><b>{room(open)?.emoji} {room(open)?.name} · {room(open)?.title}</b><button onClick={() => setOpen(null)} aria-label="Close"><X size={18} /></button></div>
+          <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-4"><Dash id={open} role={role} /></div>
+          <div className="border-t border-slate-200 p-3"><button className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white" onClick={() => setOpen(null)}>← Back to office</button></div></div>)}
+      {toast && <div className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-black px-4 py-2 text-xs text-white shadow-lg" role="status">{toast}</div>}
+      <footer className="bg-white px-3 py-1 text-center text-[11px] text-slate-500">Made for remote HR Coordinators – because you also deserve to be heard.</footer>
+    </div>
+  );
+}
+
+=== END OF FILE: src/App.tsx ===

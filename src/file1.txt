@@ -1,0 +1,14 @@
+INSTRUCTIONS FOR BOLT (read first)
+I attached 5 text files named file1 to file5. This file (file1) is only the instructions. Files 2 to 5 each hold complete source files, marked like:
+=== FILE: path ===  ...code...  === END OF FILE: path ===
+
+Do this exactly:
+1. This project already has src/components/Office3D.tsx and src/office3d/engine.ts (a three.js r128 3D office). Do NOT change, rewrite or replace those two files. Do NOT add react-three-fiber.
+2. Create these files with EXACTLY the code between the markers (do not include the marker lines):
+   - src/data/dinig.ts and src/components/OfficeCards.tsx  (from file2)
+   - src/components/DashA.tsx  (from file3)
+   - src/components/DashB.tsx  (from file4)
+   - src/App.tsx  (from file5). It REPLACES the current src/App.tsx.
+3. Do not edit, reformat, fix, shorten or "improve" any code. Copy it exactly.
+4. Dependencies used: react, lucide-react, three@0.128.0 and Tailwind CSS. Install lucide-react or Tailwind only if missing. No other packages are needed.
+5. When done, run the app. The 3D office must fill the center of the page with 10 coordinators walking around. If there is any error, tell me the exact error text instead of rewriting files.

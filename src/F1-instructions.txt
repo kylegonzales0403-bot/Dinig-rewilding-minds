@@ -1,0 +1,12 @@
+INSTRUCTIONS FOR BOLT (round F, file 1 of 5)
+F1 is this page. F2, F3, F4 hold complete files marked  === FILE: path ===  ...code...  === END OF FILE: path ===
+F5 holds small find/replace edits for 3 existing files.
+
+1. Create these files with EXACTLY the code between the markers (never include the marker lines):
+   F2: supabase/migrations/20261207000000_hr_engagement_tracking.sql, src/lib/engagement.ts, src/components/FeedbackTracker.tsx, src/components/Sidebar.tsx
+   F3: src/components/RoleDashboard.tsx, src/components/ReportsHub.tsx
+   F4: src/components/WeeklyGoals.tsx, src/components/LakadSchedule.tsx, and REPLACE src/components/Launcher.tsx
+2. Apply every edit in F5 to src/App.tsx, src/components/ConnectHub.tsx and src/components/SuggestionViews.tsx.
+3. Run the SQL migration on the Supabase project (it is idempotent). If you cannot run it, the app still works: goals and Lakad invites are saved on the device, and the dashboard uses sample data.
+4. Do not touch any other file. No new packages. Do not rewrite or "improve" the code.
+5. Expected result: a left sidebar on desktop (icons expand on hover) and the old bottom bar on phones; a Home screen with summary widgets; a Dashboard that differs by role; a Reports tab with PDF and CSV; status tracking in the Suggestion Inbox; a Lakad-Usap scheduler; Mon to Fri weekly goals. If anything fails, tell me the exact error text.

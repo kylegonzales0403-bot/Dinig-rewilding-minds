@@ -1,0 +1,174 @@
+// PATH: src/components/HomeDashboard.tsx
+import { useEffect, useId, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ArrowRight, Calendar, ChevronRight, Coffee, Heart, Inbox, Lightbulb, Megaphone, TrendingUp, Users, Video } from 'lucide-react';
+import { COORDS, STAGES, initials } from '@/data/dinig';
+import type { Kudo } from '@/data/dinig';
+import { supabase } from '@/lib/supabase';
+import { Avatar, CountUp, Delta, Frame, Panel, Row, StatusDot, Stat } from '@/components/insights/Kit';
+import { Donut, PageHead } from '@/components/insights/Viz';
+
+export type Go = { tab?: string; room?: string; person?: string };
+type Props = { name: string; roleLabel: string; kudos: Kudo[]; onGo: (g: Go) => void };
+
+const CRIMSON = '#B8003F';
+const AMBER = '#F2A93B';
+const CAT_COLOR: Record<string, string> = { Concern: '#F43F5E', Suggestion: CRIMSON, Opinion: '#8B5CF6', Appreciation: '#10B981' };
+const TREND = [
+  { m: 'Jun', engagement: 58, participation: 61 }, { m: 'Jul', engagement: 60, participation: 64 },
+  { m: 'Aug', engagement: 61, participation: 66 }, { m: 'Sep', engagement: 64, participation: 69 },
+  { m: 'Oct', engagement: 64, participation: 71 }, { m: 'Nov', engagement: 68, participation: 74 },
+];
+const PIPE = [12, 9, 8, 6, 4, 3].map((n, i) => ({ s: STAGES[i], n }));
+const EVENTS = [['Virtual Kape Break', 'Fri · 3:00 PM'], ['Tagalog Trivia Night', 'Sat · 8:00 PM'], ['Wellness Wednesday', 'Wed · 12:00 PM']];
+const QUICK: { l: string; d: string; icon: ReactNode; go: Go }[] = [
+  { l: 'Virtual Office', d: 'Walk the 3D floor', icon: <Video size={16} />, go: { tab: 'Virtual Office' } },
+  { l: 'Suggestion Inbox', d: 'Read & reply', icon: <Inbox size={16} />, go: { tab: 'Suggestion Inbox' } },
+  { l: 'Kudos', d: 'Give kape beans', icon: <Coffee size={16} />, go: { tab: 'Kudos' } },
+  { l: 'Programs', d: 'Plan activities', icon: <Lightbulb size={16} />, go: { tab: 'Programs' } },
+  { l: 'Insights', d: 'Engagement metrics', icon: <TrendingUp size={16} />, go: { tab: 'Insights' } },
+  { l: 'People', d: 'Find a coworker', icon: <Users size={16} />, go: { tab: 'People' } },
+];
+const SAMPLE_MIX: Record<string, number> = { Concern: 3, Suggestion: 6, Opinion: 2, Appreciation: 4 };
+
+type Live = { open: number; waiting: number; mix: Record<string, number> };
+
+export default function HomeDashboard({ name, roleLabel, kudos, onGo }: Props) {
+  const [live, setLive] = useState<Live | null>(null);
+  const gid = useId().replace(/:/g, '');
+
+  useEffect(() => {
+    if (!supabase) return;
+    const db = supabase;
+    let on = true;
+    (async () => {
+      const [{ data: f }, { data: r }] = await Promise.all([
+        db.from('anonymous_feedback').select('id, status, category'),
+        db.from('anonymous_feedback_replies').select('feedback_id'),
+      ]);
+      if (!on || !f) return;
+      const replied = new Set((r || []).map((x: { feedback_id: string }) => x.feedback_id));
+      const open = f.filter((x: { status?: string }) => (x.status || 'Open') !== 'Resolved');
+      const mix: Record<string, number> = {};
+      f.forEach((x: { category: string }) => { mix[x.category] = (mix[x.category] || 0) + 1; });
+      setLive({ open: open.length, waiting: open.filter((x: { id: string }) => !replied.has(x.id)).length, mix });
+    })();
+    return () => { on = false; };
+  }, []);
+
+  const h = new Date().getHours();
+  const greet = h < 12 ? 'Magandang umaga' : h < 18 ? 'Magandang hapon' : 'Magandang gabi';
+  const waiting = live?.waiting ?? 3;
+  const openCount = live?.open ?? 5;
+  const mix = live ? live.mix : SAMPLE_MIX;
+  const feed: { icon: ReactNode; title: ReactNode; sub: string; go: Go }[] = [
+    { icon: <Inbox size={15} />, title: <><b>{waiting}</b> anonymous suggestion{waiting === 1 ? '' : 's'} waiting for an HR reply</>, sub: live ? 'Live from Suggestion Inbox' : 'Sample', go: { tab: 'Suggestion Inbox' } },
+    ...kudos.slice(0, 3).map((k) => ({ icon: <Heart size={15} />, title: <><b>{k.to}</b> received {k.n} kape beans — “{k.msg}”</>, sub: 'Kudos', go: { tab: 'Kudos' } })),
+    { icon: <Megaphone size={15} />, title: <>HR posted: <b>Updated leave guide</b> is now in Announcement Studio</>, sub: 'Announcement · 2h ago', go: { room: 'announce' } },
+    { icon: <Lightbulb size={15} />, title: <><b>Virtual Kape Break</b> was approved from the ideas board</>, sub: 'Programs · yesterday', go: { tab: 'Programs' } },
+    { icon: <TrendingUp size={15} />, title: <>Weekly pulse is open — <b>74%</b> of the team has answered</>, sub: 'Pulse Lab · this week', go: { room: 'pulse' } },
+  ];
+  const axis = { tickLine: false, axisLine: false, tick: { fontSize: 11, fill: '#737373' } } as const;
+
+  return (
+    <div className="space-y-4">
+      <PageHead
+        eyebrow={<>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}<span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-neutral-700 ring-1 ring-neutral-200">{roleLabel}</span></>}
+        title={`${greet}, ${name.split(' ')[0]}`}
+        sub="Here is what is happening across DINIG today. Click anything to jump straight in."
+        right={<>
+          <button onClick={() => onGo({ tab: 'Virtual Office' })} className="rounded-lg bg-white px-3 py-1.5 text-[11px] font-semibold text-neutral-700 ring-1 ring-neutral-200 transition hover:bg-neutral-50">Enter virtual office</button>
+          <button onClick={() => onGo({ tab: 'Suggestion Inbox' })} className="inline-flex items-center gap-1.5 rounded-lg bg-[#B8003F] px-3 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-[#8F0030]">Review suggestions <ArrowRight size={12} /></button>
+        </>}
+      />
+
+      <Frame>
+        <Row cols="grid-cols-2 lg:grid-cols-4">
+          <Stat label="Engagement index" delta={<Delta v={4} />} foot="vs last month" spark={TREND.map((t) => t.engagement)} color={CRIMSON}><CountUp value={68} /></Stat>
+          <Stat label="Pulse participation" delta={<Delta v={3} unit="%" />} foot="vs last week" spark={TREND.map((t) => t.participation)} color="#10B981"><CountUp value={74} suffix="%" /></Stat>
+          <Stat label="Avg. HR response" delta={<Delta v={-0.3} unit="d" goodWhenUp={false} />} foot="Target: under 2 days" spark={[2.4, 2.2, 2.1, 2.0, 1.9, 1.8]} color="#0EA5E9"><CountUp value={1.8} decimals={1} suffix=" d" /></Stat>
+          <Stat label="Open suggestions" delta={live ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"><StatusDot color="#10B981" pulse />Live</span> : undefined} foot={`${waiting} awaiting a reply`} spark={[3, 4, 4, 6, 5, openCount]} color={AMBER}><CountUp value={openCount} /></Stat>
+        </Row>
+
+        <Row cols="lg:grid-cols-3">
+          <Panel className="lg:col-span-2" title="What’s happening" hint="Latest across the whole platform">
+            <ul className="-mx-1 divide-y divide-neutral-100">
+              {feed.map((f, i) => (
+                <li key={i}>
+                  <button onClick={() => onGo(f.go)} className="group flex w-full items-center gap-3 rounded-lg px-1 py-2.5 text-left transition hover:bg-neutral-50">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#B8003F]/10 text-[#B8003F]">{f.icon}</span>
+                    <span className="min-w-0 flex-1"><span className="block text-[13px] leading-snug text-neutral-800">{f.title}</span><span className="text-[11px] text-neutral-400">{f.sub}</span></span>
+                    <ChevronRight size={15} className="shrink-0 text-neutral-300 transition group-hover:translate-x-0.5 group-hover:text-[#B8003F]" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+          <Panel title="Suggestions by type" hint={live ? 'Live · all time' : 'Sample data'}>
+            <Donut centre="total" data={Object.keys(CAT_COLOR).map((k) => ({ name: k, value: mix[k] || 0, color: CAT_COLOR[k] }))} empty="No suggestions yet." />
+          </Panel>
+        </Row>
+
+        <Row cols="lg:grid-cols-3">
+          <Panel title="Engagement trend" hint="Last 6 months · sample">
+            <div className="h-48">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={TREND} margin={{ left: -22, right: 6, top: 6 }}>
+                  <defs>
+                    <linearGradient id={`${gid}a`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={CRIMSON} stopOpacity={0.22} /><stop offset="100%" stopColor={CRIMSON} stopOpacity={0} /></linearGradient>
+                    <linearGradient id={`${gid}b`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={AMBER} stopOpacity={0.18} /><stop offset="100%" stopColor={AMBER} stopOpacity={0} /></linearGradient>
+                  </defs>
+                  <CartesianGrid vertical={false} stroke="#EFEFEF" /><XAxis dataKey="m" {...axis} /><YAxis domain={[40, 100]} {...axis} />
+                  <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #E5E5E5', fontSize: 12 }} />
+                  <Area type="monotone" dataKey="participation" name="Participation %" stroke={AMBER} strokeWidth={2} fill={`url(#${gid}b)`} />
+                  <Area type="monotone" dataKey="engagement" name="Engagement" stroke={CRIMSON} strokeWidth={2} fill={`url(#${gid}a)`} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </Panel>
+          <Panel title="Feedback pipeline" hint="Items per stage · sample">
+            <div className="h-48">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={PIPE} margin={{ left: -22, right: 6, top: 6 }}>
+                  <CartesianGrid vertical={false} stroke="#EFEFEF" /><XAxis dataKey="s" interval={0} tickLine={false} axisLine={false} tick={{ fontSize: 8, fill: '#737373' }} /><YAxis allowDecimals={false} {...axis} />
+                  <Tooltip cursor={{ fill: '#FAFAFA' }} contentStyle={{ borderRadius: 8, border: '1px solid #E5E5E5', fontSize: 12 }} />
+                  <Bar dataKey="n" name="Items" fill={CRIMSON} radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Panel>
+          <Panel title="Quick access" hint="Jump to a section">
+            <div className="grid grid-cols-2 gap-2">
+              {QUICK.map((q) => (
+                <button key={q.l} onClick={() => onGo(q.go)} className="rounded-xl border border-neutral-200 bg-white p-2.5 text-left transition hover:-translate-y-0.5 hover:border-[#B8003F] hover:shadow-sm">
+                  <span className="text-[#B8003F]">{q.icon}</span>
+                  <span className="mt-1 block text-[12px] font-semibold text-neutral-900">{q.l}</span>
+                  <span className="block text-[10px] text-neutral-500">{q.d}</span>
+                </button>
+              ))}
+            </div>
+          </Panel>
+        </Row>
+
+        <Row cols="lg:grid-cols-3">
+          <Panel className="lg:col-span-2" title="Upcoming activities" hint="From the programs board">
+            <ul className="-mx-1 divide-y divide-neutral-100">
+              {EVENTS.map(([t, w]) => (
+                <li key={t}><button onClick={() => onGo({ tab: 'Programs' })} className="flex w-full items-center gap-3 rounded-lg px-1 py-2.5 text-left transition hover:bg-neutral-50"><Calendar size={15} className="text-[#B8003F]" /><span className="flex-1 text-[13px] text-neutral-800">{t}</span><span className="text-[11px] tabular-nums text-neutral-400">{w}</span></button></li>
+              ))}
+            </ul>
+          </Panel>
+          <Panel title="Team" hint="Click to find them in the office">
+            <ul className="-mx-1 space-y-0.5">
+              {COORDS.slice(0, 5).map((c) => (
+                <li key={c.id}><button onClick={() => onGo({ person: c.id })} className="flex w-full items-center gap-2.5 rounded-lg px-1 py-1.5 text-left transition hover:bg-neutral-50"><Avatar text={initials(c.name)} color={c.color} size={26} /><span className="flex-1 truncate text-[13px] text-neutral-800">{c.name}</span><span className="text-[10px] text-neutral-400">{c.team}</span></button></li>
+              ))}
+            </ul>
+          </Panel>
+        </Row>
+      </Frame>
+      <p className="text-[11px] text-neutral-400">Charts marked “sample” use demo numbers; suggestion counts and the type chart are live from the database.</p>
+    </div>
+  );
+}

@@ -1,0 +1,9 @@
+INSTRUCTIONS FOR BOLT (round A, file 1 of 5)
+I attached 5 text files: A1 to A5. A1 is only these instructions. A2 to A5 are four consecutive PARTS of ONE file, public/office3d.html (the 3D office scene). It is plain HTML with inline JavaScript. Do not run it, do not fix it, do not reformat it.
+
+Do this exactly:
+1. Create the file public/office3d.html (inside the public folder, NOT in src).
+2. Put the text of A2, then A3, then A4, then A5 into it, in that order, joined together with nothing added between the parts. Every part starts with a marker line "=== PART n of 4 ... ===" and ends with "=== END OF PART n ===". Do NOT copy the marker lines. Copy everything between them exactly.
+3. Parts are cut at line boundaries, so each part ends where the next one begins. The final file must begin with <!DOCTYPE html> and end with </html>.
+4. Do not edit, shorten, minify, "improve" or split the code. Do not create any other files in this round. Do not touch src/.
+5. Reply only with: "Round A done" and the final line count of public/office3d.html. If there is any problem, show me the exact error text instead of changing the file.

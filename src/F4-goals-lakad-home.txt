@@ -1,0 +1,188 @@
+=== FILE: src/components/WeeklyGoals.tsx ===
+import { useState } from 'react';
+import { AlertTriangle, CalendarCheck, Plus, Trash2 } from 'lucide-react';
+import { INPUT, PRIMARY, fmtDate, isHr, useTable, weekStart } from '@/data/engage';
+import type { Role } from '@/data/dinig';
+import { Panel } from '@/components/insights/Kit';
+
+export type Goal = { id: string; created_at: string; author_name: string; week_start: string; goal: string; done: boolean; done_at: string | null };
+const NO_GOALS: Goal[] = [];
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+
+/** Plan & Done, goal version: set goals on Monday, check them off by Friday. Tracks OUTPUT only, never activity. */
+export default function WeeklyGoals({ role, me }: { role: Role; me: string }) {
+  const t = useTable<Goal>('weekly_goals', NO_GOALS, role);
+  const [txt, setTxt] = useState('');
+  const wk = weekStart();
+  const mine = t.rows.filter((g) => g.author_name === me && g.week_start === wk);
+  const done = mine.filter((g) => g.done).length;
+  const dow = new Date().getDay();
+  const today = dow >= 1 && dow <= 5 ? dow - 1 : -1;
+  const missed = Object.entries(t.rows.filter((g) => g.week_start < wk && !g.done).reduce<Record<string, number>>((a, g) => ({ ...a, [g.author_name]: (a[g.author_name] || 0) + 1 }), {}));
+  const add = async () => { const g = txt.trim(); if (!g) return; await t.add({ author_name: me, week_start: wk, goal: g.slice(0, 140), done: false, done_at: null }); setTxt(''); };
+  return (
+    <Panel title="Weekly goals" hint="Set them on Monday, check them off by Friday. We look at what you finished, not when you were online">
+      <div className="mb-3 flex flex-wrap items-center gap-1.5" aria-label="Work week">
+        {DAYS.map((d, i) => (
+          <span key={d} className={`rounded-full px-3 py-1 text-[11px] font-semibold ${i === today ? 'bg-[#B8003F] text-white' : 'bg-neutral-100 text-neutral-600'}`}>
+            {d}{i === 0 ? ' · set goals' : i === 4 ? ' · check off' : ''}
+          </span>
+        ))}
+        <span className="ml-auto text-xs font-semibold text-neutral-600">{done}/{mine.length} done · week of {fmtDate(wk)}</span>
+      </div>
+      <div className="mb-3 flex gap-2">
+        <input className={INPUT} value={txt} onChange={(e) => setTxt(e.target.value)} maxLength={140} placeholder="One clear outcome for this week…" aria-label="New weekly goal" onKeyDown={(e) => e.key === 'Enter' && void add()} />
+        <button className={PRIMARY} onClick={() => void add()} disabled={!txt.trim()}><Plus size={14} />Add</button>
+      </div>
+      <ul className="space-y-1.5">
+        {mine.map((g) => (
+          <li key={g.id} className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2">
+            <input type="checkbox" className="h-4 w-4 accent-[#B8003F]" checked={g.done} onChange={() => void t.update(g.id, { done: !g.done, done_at: g.done ? null : new Date().toISOString() })} aria-label={`Done: ${g.goal}`} />
+            <span className={`min-w-0 flex-1 break-words text-sm ${g.done ? 'text-neutral-400 line-through' : 'text-neutral-800'}`}>{g.goal}</span>
+            {!g.done && <button className="text-neutral-400 hover:text-rose-600" onClick={() => void t.remove(g.id)} aria-label="Remove goal"><Trash2 size={14} /></button>}
+          </li>
+        ))}
+        {!mine.length && <li className="text-sm text-neutral-500">No goals yet. Add 2 or 3 for this week.</li>}
+      </ul>
+      {dow === 5 && mine.length > done && <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-amber-700"><CalendarCheck size={13} />It is Friday. Check off what you finished.</p>}
+      {isHr(role) && (
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800"><AlertTriangle size={13} />HR alert: goals not met in earlier weeks</div>
+          {missed.length ? <ul className="mt-1.5 space-y-0.5 text-xs text-amber-900">{missed.map(([n, c]) => <li key={n}>{n}: {c} goal{c === 1 ? '' : 's'} left open. Offer help, do not chase.</li>)}</ul> : <p className="mt-1 text-xs text-amber-900">No one has open goals from earlier weeks.</p>}
+        </div>
+      )}
+    </Panel>
+  );
+}
+=== END OF FILE: src/components/WeeklyGoals.tsx ===
+
+=== FILE: src/components/LakadSchedule.tsx ===
+import { useState } from 'react';
+import { Footprints, Info } from 'lucide-react';
+import { COORDS } from '@/data/dinig';
+import type { Role } from '@/data/dinig';
+import { INPUT, LABEL, PRIMARY, GHOST, useTable } from '@/data/engage';
+import type { LakadInvite } from '@/data/engage';
+import { Panel, Seg } from '@/components/insights/Kit';
+
+const NONE: LakadInvite[] = [];
+const TIMES = ['09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00'];
+const nextDays = () => Array.from({ length: 7 }, (_, i) => { const d = new Date(Date.now() + (i + 1) * 864e5); return { v: d.toISOString().slice(0, 10), l: d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) }; });
+
+/** Schedule a Lakad-Usap: optional, unrecorded, informal 15 or 30 minute chat. Saved as a normal invite whose starter holds the time. */
+export default function LakadSchedule({ role, me }: { role: Role; me: string }) {
+  const t = useTable<LakadInvite>('lakad_invites', NONE, role);
+  const days = nextDays();
+  const others = COORDS.filter((c) => c.name !== me).map((c) => c.name);
+  const [to, setTo] = useState(others[0] || '');
+  const [day, setDay] = useState(days[0].v);
+  const [time, setTime] = useState('15:00');
+  const [min, setMin] = useState<number>(15);
+  const [ok, setOk] = useState(false);
+  const mineSched = t.rows.filter((i) => i.starter.startsWith('Scheduled') && (i.from_name === me || i.to_name === me)).slice(0, 4);
+  const book = async () => {
+    const when = `${days.find((d) => d.v === day)?.l} ${time}`;
+    await t.add({ from_name: me, to_name: to, minutes: min, starter: `Scheduled · ${when} · casual chat`, status: 'Pending', reply: '' });
+    setOk(true); setTimeout(() => setOk(false), 2500);
+  };
+  return (
+    <Panel title="Schedule a Lakad-Usap" hint="A short walk-and-talk to beat WFH isolation">
+      <div className="mb-3 flex items-start gap-2 rounded-lg bg-sky-50 p-2.5 text-xs text-sky-900"><Info size={14} className="mt-0.5 shrink-0" /><span><b>Optional, unrecorded and informal.</b> A 15 to 30 minute chat. No agenda, no notes, no performance rating, and saying no is always fine.</span></div>
+      <div className="grid gap-2 sm:grid-cols-4">
+        <div><label className={LABEL}>With</label><select className={INPUT} value={to} onChange={(e) => setTo(e.target.value)}>{others.map((n) => <option key={n}>{n}</option>)}</select></div>
+        <div><label className={LABEL}>Day</label><select className={INPUT} value={day} onChange={(e) => setDay(e.target.value)}>{days.map((d) => <option key={d.v} value={d.v}>{d.l}</option>)}</select></div>
+        <div><label className={LABEL}>Time</label><select className={INPUT} value={time} onChange={(e) => setTime(e.target.value)}>{TIMES.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div><label className={LABEL}>Length</label><Seg label="Length" value={min} onChange={setMin} options={[{ v: 15, l: '15 min' }, { v: 30, l: '30 min' }]} /></div>
+      </div>
+      <button className={`${PRIMARY} mt-3`} onClick={() => void book()} disabled={!to}><Footprints size={14} />Send invite</button>
+      {ok && <span className="ml-2 text-xs font-semibold text-emerald-700">Invite sent. It is only an invitation.</span>}
+      {mineSched.length > 0 && (
+        <ul className="mt-3 space-y-1.5">
+          {mineSched.map((i) => (
+            <li key={i.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs">
+              <span className="min-w-0 flex-1">{i.from_name} → {i.to_name} · {i.starter.replace('Scheduled · ', '').replace(' · casual chat', '')} · {i.minutes} min · <b>{i.status}</b></span>
+              {i.to_name === me && i.status === 'Pending' && <><button className={PRIMARY} onClick={() => void t.update(i.id, { status: 'Accepted', reply: 'See you there' })}>Accept</button><button className={GHOST} onClick={() => void t.update(i.id, { status: 'Declined', reply: 'Not today' })}>Not today</button></>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+=== END OF FILE: src/components/LakadSchedule.tsx ===
+
+=== FILE: src/components/Launcher.tsx ===
+import type { ReactNode } from 'react';
+import { ArrowUpRight, CalendarCheck, Footprints, Gauge, Inbox } from 'lucide-react';
+import type { Role } from '@/data/dinig';
+import { useEngagement, feedbackState } from '@/lib/engagement';
+import { weekStart } from '@/data/engage';
+
+export type LauncherTile = {
+  id: string;
+  title: string;
+  desc: string;
+  icon: ReactNode;
+  meta?: string;
+  /** Tailwind grid classes that give the tile its bento size. */
+  size: string;
+  ruby?: boolean;
+};
+
+/**
+ * Home screen shown right after sign-in: every section of DINIG as one bento tile with its icon,
+ * so people see everything the app offers and open it in one tap.
+ */
+export default function Launcher({ name, roleLabel, role, tiles, onOpen }: { name: string; roleLabel: string; role: Role; tiles: LauncherTile[]; onOpen: (id: string) => void }) {
+  const e = useEngagement(role);
+  const waiting = e.items.filter((s) => s.status !== 'Resolved' && !feedbackState(s, e.replies).replied).length;
+  const myGoals = e.goals.filter((g) => g.author_name === name && g.week_start === weekStart());
+  const lakad = e.inv.filter((i) => i.status === 'Pending' && i.to_name === name).length;
+  const recent = [...e.items.slice(0, 3).map((s) => ({ k: s.id, t: `New ${s.category.toLowerCase()}: ${s.content}`, d: s.created_at })), ...e.inv.slice(0, 2).map((i) => ({ k: i.id, t: `Lakad-Usap ${i.from_name} → ${i.to_name} (${i.status})`, d: i.created_at }))].sort((a, b) => +new Date(b.d) - +new Date(a.d)).slice(0, 4);
+  const W = [
+    { i: <Inbox size={16} />, l: 'Suggestions to answer', v: String(waiting), go: 'Suggestion Inbox' },
+    { i: <CalendarCheck size={16} />, l: 'My goals this week', v: `${myGoals.filter((g) => g.done).length}/${myGoals.length}`, go: 'Connect' },
+    { i: <Footprints size={16} />, l: 'Lakad-Usap invites', v: String(lakad), go: 'Connect' },
+    { i: <Gauge size={16} />, l: 'Engagement index', v: e.index.hasData ? String(e.index.score) : '--', go: 'Dashboard' },
+  ];
+  const h = new Date().getHours();
+  const hello = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const first = name.split(' ')[0] || name;
+  return (
+    <section aria-label="Everything in DINIG" className="space-y-5">
+      <div className="px-1 pt-2">
+        <h1 className="page-title text-3xl font-semibold tracking-tight sm:text-4xl">{hello}, {first}</h1>
+        <p className="mt-1 text-sm text-white/85">{roleLabel}. Here is what needs you today.</p>
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {W.map((w) => (
+          <button key={w.l} type="button" onClick={() => onOpen(w.go)} className="glass-tile p-4 text-left">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-600">{w.i}{w.l}</span>
+            <span className="mt-1 block text-3xl font-semibold tracking-tight text-[#B8003F]">{w.v}</span>
+          </button>
+        ))}
+      </div>
+      <div className="glass-tile p-4">
+        <div className="text-sm font-semibold text-neutral-900">Recent activity</div>
+        <ul className="mt-2 space-y-1.5 text-xs text-neutral-700">{recent.map((r) => <li key={r.k} className="flex gap-2"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#B8003F]" /><span className="min-w-0 flex-1 truncate">{r.t}</span><span className="shrink-0 text-neutral-400">{new Date(r.d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></li>)}{!recent.length && <li className="text-neutral-500">Nothing yet. Start with a Lakad-Usap or a weekly goal.</li>}</ul>
+      </div>
+      <div className="grid auto-rows-[minmax(150px,auto)] grid-cols-2 gap-3 md:grid-cols-6 lg:grid-cols-12 lg:gap-4">
+        {tiles.map((t) => (
+          <button key={t.id} type="button" onClick={() => onOpen(t.id)} className={`glass-tile app-tile ${t.ruby ? 'ruby' : ''} ${t.size}`}>
+            <span className="flex items-start justify-between">
+              <span className="app-icon">{t.icon}</span>
+              <ArrowUpRight size={18} className={t.ruby ? 'text-white/80' : 'text-neutral-500'} aria-hidden="true" />
+            </span>
+            <span className="block">
+              <span className="block text-lg font-semibold tracking-tight">{t.title}</span>
+              <span className={`mt-0.5 block text-[13px] leading-snug ${t.ruby ? 'text-white/85' : 'text-neutral-600'}`}>{t.desc}</span>
+              {t.meta && <span className={`mt-2 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${t.ruby ? 'bg-white/25 text-white' : 'bg-[#B8003F]/10 text-[#B8003F]'}`}>{t.meta}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+=== END OF FILE: src/components/Launcher.tsx ===
+

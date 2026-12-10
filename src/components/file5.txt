@@ -1,0 +1,64 @@
+FILE 5 of 5: the whole of src/components/Office3D.tsx.
+
+=== START OF Office3D.tsx ===
+import { useEffect, useRef, useState } from 'react';
+import { createOffice, DEFAULT_AGENTS } from '../office3d/engine';
+
+export type OfficeAgent = {
+  id: string; name: string; role: string; emoji: string; color: string;
+  home: 'meeting' | 'left' | 'center' | 'right' | 'right2';
+  tasks: string[]; output?: string[];
+};
+export type OfficePerson = { id: string; name: string; role: string; emoji: string; color: string; status: string; task: string };
+export type OfficeHandle = {
+  zoomIn(): void; zoomOut(): void; toggleRotate(): boolean; toggleLabels(): boolean;
+  selectAgent(id: string): void; setAgentTask(id: string, task: string, status?: string): void;
+};
+
+type Props = {
+  agents?: OfficeAgent[];                       // omit to use the EmaptaLink cast
+  onSelectAgent?: (agent: OfficeAgent) => void; // fired when a person is clicked
+  onChange?: (people: OfficePerson[]) => void;  // live status of everyone (about every 5s)
+  onReady?: (handle: OfficeHandle) => void;     // get controls to drive the scene from your app
+  controls?: boolean;                           // show + / - / rotate / labels buttons
+  className?: string;
+};
+
+export default function Office3D({ agents, onSelectAgent, onChange, onReady, controls = true, className }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const api = useRef<OfficeHandle | null>(null);
+  const cb = useRef({ onSelectAgent, onChange, onReady });
+  cb.current = { onSelectAgent, onChange, onReady };
+  const [rot, setRot] = useState(false);
+  const [lab, setLab] = useState(true);
+
+  useEffect(() => {
+    if (!box.current) return;
+    const office = createOffice(box.current, {
+      agents: agents ?? DEFAULT_AGENTS,
+      onSelectAgent: (a: OfficeAgent) => cb.current.onSelectAgent?.(a),
+      onChange: (p: OfficePerson[]) => cb.current.onChange?.(p),
+    }) as OfficeHandle & { dispose(): void };
+    api.current = office;
+    cb.current.onReady?.(office);
+    return () => { office.dispose(); api.current = null; };
+    // re-create only if the agent list identity changes
+  }, [agents]);
+
+  const btn: React.CSSProperties = { width: 36, height: 36, borderRadius: 10, border: '1px solid rgba(255,255,255,.18)', background: 'rgba(15,15,22,.85)', color: '#fff', cursor: 'pointer', fontSize: 16 };
+  return (
+    <div className={className} style={{ position: 'relative', width: '100%', height: '100%', minHeight: 320, background: '#0c0c14', overflow: 'hidden' }}>
+      <div ref={box} style={{ position: 'absolute', inset: 0 }} />
+      {controls && (
+        <div style={{ position: 'absolute', right: 12, bottom: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <button style={btn} aria-label="Zoom in" onClick={() => api.current?.zoomIn()}>+</button>
+          <button style={btn} aria-label="Zoom out" onClick={() => api.current?.zoomOut()}>−</button>
+          <button style={{ ...btn, background: rot ? '#6C8BFF' : btn.background }} aria-label="Auto rotate" onClick={() => setRot(api.current?.toggleRotate() ?? false)}>↻</button>
+          <button style={{ ...btn, background: lab ? '#6C8BFF' : btn.background }} aria-label="Toggle labels" onClick={() => setLab(api.current?.toggleLabels() ?? true)}>🏷</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+=== END OF Office3D.tsx ===

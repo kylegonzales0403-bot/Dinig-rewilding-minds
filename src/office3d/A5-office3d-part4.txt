@@ -1,0 +1,381 @@
+=== PART 4 of 4 of public/office3d.html (do not copy this line) ===
+    } else if (rand < 0.65) {
+      state.status = 'working';
+      const home = getHomePosition(agent.home);
+      state.targetX = home.x + (Math.random() - 0.5) * 1.2;
+      state.targetZ = home.z + (Math.random() - 0.5) * 1.2;
+      state.task = agent.tasks.length
+        ? agent.tasks[Math.floor(Math.random() * agent.tasks.length)]
+        : 'Working';
+    } else if (rand < 0.85) {
+      state.status = 'walking';
+      state.targetX = (Math.random() - 0.5) * (ROOM_WIDTH - 8);
+      state.targetZ = (Math.random() - 0.5) * (ROOM_DEPTH - 8);
+      state.task = ['Coffee run', 'Water cooler chat', 'Walking break', 'Changing desk'][Math.floor(Math.random() * 4)];
+    } else {
+      state.status = 'idle';
+      state.task = 'Taking a break';
+      const home = getHomePosition(agent.home);
+      state.targetX = home.x;
+      state.targetZ = home.z;
+    }
+  });
+  document.getElementById('meetingSub').textContent = `${Math.max(meetingCount, 2)}/5 attending — Daily standup`;
+  updateStatusBar();
+  postStates();
+}
+function spawnRandomChat() {
+  const chatMessages = ['Nice work!', 'LGTM', 'Can you review?', 'On it', 'Coffee?', 'Standup?', 'Synced'];
+  const now = Date.now();
+  for (let i = 0; i < agents.length; i++) {
+    const a1 = agents[i];
+    if (a1.lastBubble && now - a1.lastBubble < 4000) continue;
+    for (let j = i + 1; j < agents.length; j++) {
+      const a2 = agents[j];
+      if (a2.lastBubble && now - a2.lastBubble < 4000) continue;
+      const dist = a1.group.position.distanceTo(a2.group.position);
+      if (dist < 3.2 && Math.random() > 0.75) {
+        const msg = chatMessages[Math.floor(Math.random() * chatMessages.length)];
+        showChatBubble(a1, msg);
+        a1.lastBubble = now;
+        a2.lastBubble = now;
+        break;
+      }
+    }
+  }
+}
+function showChatBubble(agentObj, text) {
+  if (agentObj.activeBubble) {
+    scene.remove(agentObj.activeBubble.sprite);
+    const idx = bubbles.indexOf(agentObj.activeBubble);
+    if (idx > -1) bubbles.splice(idx, 1);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 300;
+  canvas.height = 80;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#1a1a2e';
+  ctx.strokeStyle = agentObj.agent.color;
+  ctx.lineWidth = 2;
+  roundRect(ctx, 0, 0, 300, 70, 12);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 24px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 150, 35);
+  const tex = new THREE.CanvasTexture(canvas);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sprite.scale.set(1.8, 0.5, 1);
+  sprite.position.set(agentObj.group.position.x, agentObj.group.position.y + 2.6, agentObj.group.position.z);
+  scene.add(sprite);
+  const bubble = { sprite, time: 0, life: 2.2 };
+  bubbles.push(bubble);
+  agentObj.activeBubble = bubble;
+}
+function updateBubbles(delta) {
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    const b = bubbles[i];
+    b.time += delta;
+    b.sprite.position.y += delta * 0.4;
+    b.sprite.material.opacity = Math.max(0, 1 - (b.time / b.life));
+    if (b.time > b.life) {
+      scene.remove(b.sprite);
+      agents.forEach(a => {
+        if (a.activeBubble === b) a.activeBubble = null;
+      });
+      bubbles.splice(i, 1);
+    }
+  }
+}
+function createTypingParticles(agentObj) {
+  if (Math.random() > 0.3) return;
+  const p = new THREE.Mesh(
+    new THREE.BoxGeometry(0.04, 0.04, 0.04),
+    new THREE.MeshBasicMaterial({ color: agentObj.agent.color })
+  );
+  p.position.set(
+    agentObj.group.position.x + (Math.random() - 0.5) * 0.5,
+    agentObj.group.position.y + 1.2,
+    agentObj.group.position.z + 0.4
+  );
+  scene.add(p);
+  particles.push({ mesh: p, vy: 0.02 + Math.random() * 0.02, life: 1 });
+}
+function updateParticles(delta) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= delta;
+    p.mesh.position.y += p.vy;
+    p.mesh.position.x += Math.sin(Date.now() * 0.005 + i) * 0.005;
+    p.mesh.rotation.x += delta;
+    p.mesh.rotation.y += delta;
+    p.mesh.material.opacity = p.life;
+    p.mesh.material.transparent = true;
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      particles.splice(i, 1);
+    }
+  }
+}
+function animateAgents(delta) {
+  const now = Date.now();
+  agents.forEach(a => {
+    const state = agentStates[a.agent.id];
+    a.time += delta;
+    const dx = state.targetX - a.group.position.x;
+    const dz = state.targetZ - a.group.position.z;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    const moodPulse = 0.3 + Math.sin(a.time * 2.5) * 0.2;
+    a.ring.material.opacity = moodPulse;
+    a.ring.material.color.set(a.agent.color);
+    a.blinkTimer += delta;
+    if (a.blinkTimer > 3 + Math.random() * 2) {
+      a.blinkTimer = 0;
+    }
+    if (dist > 0.4) {
+      a.walkCycle += delta * 8;
+      const speed = 2.0 * delta;
+      a.group.position.x += (dx / dist) * speed;
+      a.group.position.z += (dz / dist) * speed;
+      const targetAngle = Math.atan2(dx, dz);
+      let angleDiff = targetAngle - a.group.rotation.y;
+      while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+      while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+      a.group.rotation.y += angleDiff * 0.15;
+      const swing = Math.sin(a.walkCycle) * 0.6;
+      const swing2 = Math.sin(a.walkCycle + Math.PI) * 0.6;
+      a.leftLeg.rotation.x = swing;
+      a.rightLeg.rotation.x = swing2;
+      a.leftLowerLeg.rotation.x = Math.max(0, -swing * 0.8);
+      a.rightLowerLeg.rotation.x = Math.max(0, -swing2 * 0.8);
+      a.leftArm.rotation.x = swing2 * 0.5;
+      a.rightArm.rotation.x = swing * 0.5;
+      a.leftLowerArm.rotation.x = Math.max(0, swing2 * 0.3);
+      a.rightLowerArm.rotation.x = Math.max(0, swing * 0.3);
+      a.group.position.y = Math.abs(Math.sin(a.walkCycle * 2)) * 0.08;
+      a.body.rotation.x = 0.08;
+      a.shoulders.rotation.x = 0.06;
+      if (state.status !== 'meeting' && state.status !== 'working' && state.status !== 'idle') {
+        state.status = 'walking';
+      }
+    } else {
+      if (state.status === 'walking') {
+        state.status = 'idle';
+        state.task = state.task || 'Idle';
+      }
+      a.group.position.y *= 0.9;
+      a.leftLeg.rotation.x *= 0.85;
+      a.rightLeg.rotation.x *= 0.85;
+      a.leftLowerLeg.rotation.x *= 0.85;
+      a.rightLowerLeg.rotation.x *= 0.85;
+      a.body.rotation.x *= 0.9;
+      a.shoulders.rotation.x *= 0.9;
+      const breath = Math.sin(a.time * 1.5) * 0.02;
+      a.body.position.y = 0.87 + breath;
+      a.shoulders.position.y = 1.12 + breath * 0.5;
+      a.head.position.y = 1.42 + breath * 0.3;
+      a.neck.position.y = 1.22 + breath * 0.2;
+      a.hair.position.y = 1.58 + breath * 0.3;
+      a.leftArm.position.y = 1.08;
+      a.rightArm.position.y = 1.08;
+      a.leftArm.rotation.x *= 0.9;
+      a.rightArm.rotation.x *= 0.9;
+      a.leftArm.rotation.z = Math.sin(a.time * 0.8) * 0.05;
+      a.rightArm.rotation.z = -Math.sin(a.time * 0.8) * 0.05;
+      a.leftLowerArm.rotation.x *= 0.9;
+      a.rightLowerArm.rotation.x *= 0.9;
+      a.leftLeg.position.y = 0.58;
+      a.rightLeg.position.y = 0.58;
+      a.leftLowerLeg.rotation.x *= 0.9;
+      a.rightLowerLeg.rotation.x *= 0.9;
+      if (state.status === 'working') {
+        const typeSpeed = a.agent.typing ? 10 : 6;
+        a.leftArm.rotation.x = -0.7 + Math.sin(a.time * typeSpeed) * 0.08;
+        a.rightArm.rotation.x = -0.7 + Math.sin(a.time * typeSpeed + 0.3) * 0.08;
+        a.leftLowerArm.rotation.x = 0.6 + Math.sin(a.time * typeSpeed) * 0.05;
+        a.rightLowerArm.rotation.x = 0.6 + Math.sin(a.time * typeSpeed + 0.3) * 0.05;
+        a.leftArm.rotation.z = 0.15;
+        a.rightArm.rotation.z = -0.15;
+        a.body.rotation.x = 0.12;
+        a.shoulders.rotation.x = 0.1;
+        a.head.rotation.x = 0.08;
+        createTypingParticles(a);
+      } else if (state.status === 'meeting') {
+        a.rightArm.rotation.x = -0.3 + Math.sin(a.time * 1.5) * 0.2;
+        a.rightLowerArm.rotation.x = 0.3 + Math.sin(a.time * 1.5 + 0.5) * 0.15;
+        a.leftArm.rotation.x = -0.2;
+        a.leftLowerArm.rotation.x = 0.3;
+        a.head.rotation.y = Math.sin(a.time * 0.3) * 0.25;
+      } else {
+        a.head.rotation.y = Math.sin(a.time * 0.4) * 0.2;
+        a.head.rotation.x = Math.sin(a.time * 0.3) * 0.05;
+        if (Math.sin(a.time * 0.2) > 0.95) {
+          a.rightArm.rotation.x = -0.5;
+          a.rightLowerArm.rotation.x = 0.2;
+        }
+      }
+    }
+    a.label.position.set(a.group.position.x, a.group.position.y + 2.3, a.group.position.z);
+    a.label.visible = labelsVisible;
+  });
+}
+function onWindowResize() {
+  if (!renderer) return;
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  updateCamera();
+}
+function animate() {
+  requestAnimationFrame(animate);
+  const delta = Math.min(clock.getDelta(), 0.05);
+  if (autoRotate) targetRotation += 0.0008;
+  currentRotation += (targetRotation - currentRotation) * 0.04;
+  updateCamera();
+  animateAgents(delta);
+  updatePins();
+  updateBubbles(delta);
+  updateParticles(delta);
+  if (Date.now() - lastMeetingUpdate > 5000) {
+    const meetingCount = AGENTS.filter(a => agentStates[a.id].status === 'meeting').length;
+    document.getElementById('meetingSub').textContent = `${Math.max(meetingCount, 1)}/5 attending — Daily standup`;
+    updateStatusBar();
+    lastMeetingUpdate = Date.now();
+  }
+  scene.traverse(child => {
+    if (child.userData.blink) {
+      child.material.opacity = 0.5 + Math.sin(Date.now() * 0.005 + child.userData.offset) * 0.5;
+    }
+  });
+  renderer.render(scene, camera);
+}
+/* ===== DINIG bridge (added) ===== */
+const ROOM_SPOTS = {
+  central:  { x: 0,    z: 3.5,  name: 'Central Open Space',  emoji: '🏢' },
+  announce: { x: 0,    z: -8.5, name: 'Announcement Studio', emoji: '📢' },
+  desk:     { x: 4,    z: 11.2, name: 'Dinig Desk',          emoji: '🛎️' },
+  pulse:    { x: -14.5,z: -8.5, name: 'Pulse Lab',           emoji: '💓' },
+  plan:     { x: 15.5, z: -0.5, name: 'Planning Room',       emoji: '🗓️' },
+  impact:   { x: -16.5,z: 4,    name: 'Impact Lab',          emoji: '📈' },
+  lounge:   { x: 9.5,  z: 8,    name: 'Kapihan Lounge',      emoji: '☕' },
+  wall:     { x: 14,   z: -11,  name: 'Wall of Voices',      emoji: '🗣️' }
+};
+let pins = [], lockedRooms = [], dragMoved = false;
+function post(msg) { try { parent.postMessage(Object.assign({ source: 'dinig-office' }, msg), '*'); } catch (e) {} }
+function drawPin(canvas, room, locked) {
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = locked ? 'rgba(60,40,50,0.88)' : 'rgba(255,255,255,0.96)';
+  roundRect(ctx, 6, 6, 372, 84, 42); ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = locked ? '#8a6a78' : '#F2A93B'; ctx.stroke();
+  ctx.font = '44px serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(locked ? '🔒' : room.emoji, 26, 50);
+  ctx.fillStyle = locked ? '#d9c3cc' : '#2B2B33';
+  ctx.font = 'bold 28px Inter, system-ui, sans-serif';
+  ctx.fillText(room.name, 86, 50);
+}
+function buildPins() {
+  pins.forEach(p => scene.remove(p.sprite));
+  pins = [];
+  Object.keys(ROOM_SPOTS).forEach(id => {
+    const room = ROOM_SPOTS[id];
+    const canvas = document.createElement('canvas');
+    canvas.width = 384; canvas.height = 96;
+    drawPin(canvas, room, lockedRooms.indexOf(id) >= 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    sprite.scale.set(4.2, 1.05, 1);
+    sprite.renderOrder = 10;
+    sprite.userData = { roomId: id };
+    sprite.position.set(room.x, 3.6, room.z);
+    scene.add(sprite);
+    pins.push({ id, sprite, canvas, tex, room, base: 3.6 });
+  });
+}
+function updatePins() {
+  const t = Date.now() * 0.002;
+  pins.forEach((p, i) => { p.sprite.position.y = p.base + Math.sin(t + i) * 0.12; });
+}
+function projectAgents() {
+  const w = window.innerWidth, h = window.innerHeight, out = {};
+  agents.forEach(a => {
+    const v = new THREE.Vector3(a.group.position.x, a.group.position.y + 2.0, a.group.position.z).project(camera);
+    out[a.agent.id] = { sx: Math.round((v.x * 0.5 + 0.5) * w), sy: Math.round((-v.y * 0.5 + 0.5) * h) };
+  });
+  return out;
+}
+function postStates() {
+  const pr = projectAgents(), st = {};
+  AGENTS.forEach(a => {
+    const s = agentStates[a.id];
+    st[a.id] = Object.assign({ status: s.status, task: s.task }, pr[a.id] || {});
+  });
+  post({ type: 'states', states: st, w: window.innerWidth, h: window.innerHeight });
+}
+function setHold(id, ms) { const s = agentStates[id]; if (s) s.hold = Date.now() + ms; }
+function handleCommand(m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.type === 'cmd') {
+    if (m.cmd === 'zoomIn') { zoom = Math.max(0.5, zoom - 0.12); }
+    if (m.cmd === 'zoomOut') { zoom = Math.min(2.2, zoom + 0.12); }
+    if (m.cmd === 'rotate') { autoRotate = !autoRotate; }
+    if (m.cmd === 'labels') { labelsVisible = !labelsVisible; labels.forEach(l => l.visible = labelsVisible); }
+    if (m.cmd === 'reset') { targetRotation = -Math.PI / 4; zoom = 1; }
+    if (m.cmd === 'turnLeft') targetRotation -= 0.5;
+    if (m.cmd === 'turnRight') targetRotation += 0.5;
+  } else if (m.type === 'locked') {
+    lockedRooms = Array.isArray(m.rooms) ? m.rooms : [];
+    pins.forEach(p => { drawPin(p.canvas, p.room, lockedRooms.indexOf(p.id) >= 0); p.tex.needsUpdate = true; });
+  } else if (m.type === 'task') {
+    const s = agentStates[m.id]; const ag = AGENTS.find(a => a.id === m.id);
+    if (s && ag) {
+      const home = getHomePosition(ag.home);
+      s.status = 'working'; s.task = String(m.task || 'Working');
+      s.targetX = home.x; s.targetZ = home.z; setHold(m.id, m.ms || 9000);
+      postStates();
+    }
+  } else if (m.type === 'goRoom') {
+    const s = agentStates[m.id]; const r = ROOM_SPOTS[m.room];
+    if (s && r) {
+      s.status = 'walking'; s.task = m.task || ('Heading to ' + r.name);
+      s.targetX = r.x + (Math.random() - 0.5); s.targetZ = r.z + (Math.random() - 0.5);
+      setHold(m.id, m.ms || 9000); postStates();
+    }
+  } else if (m.type === 'walkTo') {
+    const s = agentStates[m.id], o = agents.find(a => a.agent.id === m.target);
+    if (s && o) {
+      s.status = 'walking'; s.task = m.task || 'Walking over';
+      s.targetX = o.group.position.x + 1.2; s.targetZ = o.group.position.z + 1.2;
+      setHold(m.id, m.ms || 8000); postStates();
+    }
+  } else if (m.type === 'agents' && Array.isArray(m.agents)) {
+    applyLiveAgents(m.agents); buildPins();
+  }
+}
+function startBridge() {
+  window.addEventListener('message', e => handleCommand(e.data));
+  const el = document.getElementById('canvas-container');
+  let down = false, lx = 0, sx = 0;
+  el.addEventListener('pointerdown', e => { down = true; lx = e.clientX; sx = e.clientX; dragMoved = false; });
+  window.addEventListener('pointerup', () => { down = false; setTimeout(() => { dragMoved = false; }, 0); });
+  window.addEventListener('pointermove', e => {
+    if (!down) return;
+    if (Math.abs(e.clientX - sx) > 4) dragMoved = true;
+    targetRotation -= (e.clientX - lx) * 0.006; lx = e.clientX;
+  });
+  el.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoom = Math.min(2.2, Math.max(0.5, zoom + (e.deltaY > 0 ? 0.08 : -0.08)));
+  }, { passive: false });
+  buildPins();
+  setInterval(postStates, 1500);
+  post({ type: 'ready', rooms: Object.keys(ROOM_SPOTS) });
+  postStates();
+}
+init();
+</script>
+</body></html>
+
+=== END OF PART 4 ===

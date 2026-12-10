@@ -1,0 +1,162 @@
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ArrowRight, Calendar, ChevronRight, Coffee, Heart, Inbox, Lightbulb, Megaphone, TrendingUp, Users, Video } from 'lucide-react';
+import { Card, H, Chip, GRAD } from './OfficeCards';
+import { COORDS, STAGES, initials } from '../data/dinig';
+import type { Kudo } from '../data/dinig';
+import { supabase } from '../lib/supabase';
+
+export type Go = { tab?: string; room?: string; person?: string };
+type Props = { name: string; roleLabel: string; kudos: Kudo[]; onGo: (g: Go) => void };
+
+const TREND = [
+  { m: 'Jun', engagement: 58, participation: 61 }, { m: 'Jul', engagement: 60, participation: 64 },
+  { m: 'Aug', engagement: 61, participation: 66 }, { m: 'Sep', engagement: 64, participation: 69 },
+  { m: 'Oct', engagement: 64, participation: 71 }, { m: 'Nov', engagement: 68, participation: 74 },
+];
+const PIPE = [12, 9, 8, 6, 4, 3].map((n, i) => ({ s: STAGES[i], n }));
+const EVENTS = [['Virtual Kape Break', 'Fri · 3:00 PM'], ['Tagalog Trivia Night', 'Sat · 8:00 PM'], ['Wellness Wednesday', 'Wed · 12:00 PM']];
+const QUICK: { l: string; d: string; icon: ReactNode; go: Go }[] = [
+  { l: 'Virtual Office', d: 'Walk the 3D floor', icon: <Video size={18} />, go: { tab: 'Virtual Office' } },
+  { l: 'Suggestion Inbox', d: 'Read & reply', icon: <Inbox size={18} />, go: { tab: 'Suggestion Inbox' } },
+  { l: 'Kudos', d: 'Give kape beans', icon: <Coffee size={18} />, go: { tab: 'Kudos' } },
+  { l: 'Programs', d: 'Plan activities', icon: <Lightbulb size={18} />, go: { tab: 'Programs' } },
+  { l: 'Insights', d: 'Engagement metrics', icon: <TrendingUp size={18} />, go: { tab: 'Insights' } },
+  { l: 'People', d: 'Find a coworker', icon: <Users size={18} />, go: { tab: 'People' } },
+];
+
+const Kpi = ({ v, l, sub, color }: { v: ReactNode; l: string; sub: string; color: string }) => (
+  <div className="card-lift rounded-2xl border border-[#F0E2E4] bg-white p-4 shadow-sm" style={{ borderTop: `4px solid ${color}` }}>
+    <div className="text-2xl font-extrabold" style={{ color }}>{v}</div>
+    <div className="text-xs font-semibold text-slate-600">{l}</div>
+    <div className="mt-0.5 text-[11px] text-slate-400">{sub}</div>
+  </div>
+);
+
+export default function HomeDashboard({ name, roleLabel, kudos, onGo }: Props) {
+  const [live, setLive] = useState<{ open: number; waiting: number } | null>(null);
+  useEffect(() => {
+    if (!supabase) return;
+    const db = supabase;
+    let on = true;
+    (async () => {
+      const [{ data: f }, { data: r }] = await Promise.all([
+        db.from('anonymous_feedback').select('id, status'),
+        db.from('anonymous_feedback_replies').select('feedback_id'),
+      ]);
+      if (!on || !f) return;
+      const replied = new Set((r || []).map((x: { feedback_id: string }) => x.feedback_id));
+      const open = f.filter((x: { status?: string }) => (x.status || 'Open') !== 'Resolved');
+      setLive({ open: open.length, waiting: open.filter((x: { id: string }) => !replied.has(x.id)).length });
+    })();
+    return () => { on = false; };
+  }, []);
+
+  const h = new Date().getHours();
+  const greet = h < 12 ? 'Magandang umaga' : h < 18 ? 'Magandang hapon' : 'Magandang gabi';
+  const waiting = live?.waiting ?? 3;
+  const feed: { icon: ReactNode; title: ReactNode; sub: string; go: Go }[] = [
+    { icon: <Inbox size={16} />, title: <><b>{waiting}</b> anonymous suggestion{waiting === 1 ? '' : 's'} waiting for an HR reply</>, sub: live ? 'Live from Suggestion Inbox' : 'Sample', go: { tab: 'Suggestion Inbox' } },
+    ...kudos.slice(0, 3).map((k) => ({ icon: <Heart size={16} />, title: <><b>{k.to}</b> received {k.n} kape beans — “{k.msg}”</>, sub: 'Kudos', go: { tab: 'Kudos' } })),
+    { icon: <Megaphone size={16} />, title: <>HR posted: <b>Updated leave guide</b> is now in Announcement Studio</>, sub: 'Announcement · 2h ago', go: { room: 'announce' } },
+    { icon: <Lightbulb size={16} />, title: <><b>Virtual Kape Break</b> was approved from the ideas board</>, sub: 'Programs · yesterday', go: { tab: 'Programs' } },
+    { icon: <TrendingUp size={16} />, title: <>Weekly pulse is open — <b>74%</b> of the team has answered</>, sub: 'Pulse Lab · this week', go: { room: 'pulse' } },
+  ];
+
+  return (
+    <>
+      <section className="relative overflow-hidden rounded-3xl text-white shadow-md" style={{ backgroundImage: 'linear-gradient(95deg,rgba(94,0,32,.97) 0%,rgba(94,0,32,.9) 55%,rgba(94,0,32,.25) 100%),url(/brand/hero-bg.png)', backgroundSize: 'cover', backgroundPosition: 'center' }}>
+        <div className="p-6 sm:p-8">
+          <p className="text-xs font-bold uppercase tracking-widest text-white/70">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · {roleLabel}</p>
+          <h1 className="mt-1 text-2xl font-extrabold sm:text-3xl">{greet}, {name.split(' ')[0]}!</h1>
+          <p className="mt-1 max-w-xl text-sm text-white/85">Here is what is happening across DINIG today. Click anything to jump straight in.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button onClick={() => onGo({ tab: 'Suggestion Inbox' })} className="flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold text-[#3A2200] shadow transition hover:-translate-y-0.5" style={{ background: GRAD }}>Review suggestions <ArrowRight size={13} /></button>
+            <button onClick={() => onGo({ tab: 'Virtual Office' })} className="rounded-full bg-white/15 px-4 py-2 text-xs font-bold ring-1 ring-white/40 transition hover:bg-white/25">Enter virtual office</button>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi v="68" l="Engagement index" sub="▲ 4 pts vs last month" color="#00A86B" />
+        <Kpi v="74%" l="Pulse participation" sub="▲ 3% vs last week" color="#579BFC" />
+        <Kpi v="1.8 days" l="Avg. HR response time" sub="Target: under 2 days" color="#E08A00" />
+        <Kpi v={live?.open ?? 5} l="Open suggestions" sub={`${waiting} awaiting reply`} color="#B8003F" />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
+          <Card>
+            <H>What’s happening</H>
+            <ul className="divide-y divide-[#F6EDEF]">
+              {feed.map((f, i) => (
+                <li key={i}>
+                  <button onClick={() => onGo(f.go)} className="group flex w-full items-center gap-3 rounded-xl px-1 py-2.5 text-left transition hover:bg-[#FFF6EE]">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FFF1D6] text-[#B8003F]">{f.icon}</span>
+                    <span className="min-w-0 flex-1"><span className="block text-sm text-[#2B2B33]">{f.title}</span><span className="text-[11px] text-slate-400">{f.sub}</span></span>
+                    <ChevronRight size={16} className="shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-[#B8003F]" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Card>
+          <div className="grid gap-4 md:grid-cols-2">
+            <Card>
+              <H>Engagement trend <Chip tone="a">Sample</Chip></H>
+              <div className="h-44"><ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={TREND} margin={{ left: -24, right: 4, top: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#F0E2E4" /><XAxis dataKey="m" tick={{ fontSize: 10 }} /><YAxis domain={[40, 100]} tick={{ fontSize: 10 }} /><Tooltip />
+                  <Area type="monotone" dataKey="engagement" name="Engagement" stroke="#B8003F" fill="#B8003F" fillOpacity={0.15} />
+                  <Area type="monotone" dataKey="participation" name="Participation %" stroke="#F2A93B" fill="#F2A93B" fillOpacity={0.15} />
+                </AreaChart></ResponsiveContainer></div>
+            </Card>
+            <Card>
+              <H>Feedback pipeline <Chip tone="a">Sample</Chip></H>
+              <div className="h-44"><ResponsiveContainer width="100%" height="100%">
+                <BarChart data={PIPE} margin={{ left: -24, right: 4, top: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#F0E2E4" /><XAxis dataKey="s" interval={0} tick={{ fontSize: 8 }} /><YAxis tick={{ fontSize: 10 }} allowDecimals={false} /><Tooltip />
+                  <Bar dataKey="n" name="Items" fill="#5E0020" radius={[6, 6, 0, 0]} />
+                </BarChart></ResponsiveContainer></div>
+            </Card>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <Card>
+            <H>Quick access</H>
+            <div className="grid grid-cols-2 gap-2">
+              {QUICK.map((q) => (
+                <button key={q.l} onClick={() => onGo(q.go)} className="rounded-xl border border-[#F0E2E4] bg-[#FFF9F5] p-2.5 text-left transition hover:-translate-y-0.5 hover:border-[#B8003F] hover:shadow-sm">
+                  <span className="text-[#B8003F]">{q.icon}</span>
+                  <span className="mt-1 block text-xs font-extrabold">{q.l}</span>
+                  <span className="block text-[10px] text-slate-500">{q.d}</span>
+                </button>
+              ))}
+            </div>
+          </Card>
+          <Card>
+            <H>Upcoming activities</H>
+            {EVENTS.map(([t, w]) => (
+              <button key={t} onClick={() => onGo({ tab: 'Programs' })} className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-left text-sm transition hover:bg-[#FFF6EE]">
+                <Calendar size={14} className="text-[#B8003F]" /><span className="flex-1">{t}</span><span className="text-[11px] text-slate-400">{w}</span>
+              </button>
+            ))}
+          </Card>
+          <Card>
+            <H>Team</H>
+            <div className="space-y-0.5">
+              {COORDS.slice(0, 6).map((c) => (
+                <button key={c.id} onClick={() => onGo({ person: c.id })} className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-left transition hover:bg-[#FFF6EE]">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: c.color }}>{initials(c.name)}</span>
+                  <span className="flex-1 text-sm">{c.name}</span><span className="text-[10px] text-slate-400">{c.team}</span>
+                </button>
+              ))}
+            </div>
+          </Card>
+        </div>
+      </div>
+      <p className="text-[11px] text-slate-400">Charts marked “Sample” use demo numbers; suggestion counts are live from the database.</p>
+    </>
+  );
+}

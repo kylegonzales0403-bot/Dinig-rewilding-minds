@@ -1,0 +1,94 @@
+// PATH: src/data/access.ts
+import { ROOMS } from '@/data/dinig';
+import type { Role } from '@/data/dinig';
+
+/**
+ * DINIG access model — ONE place that decides who can see and do what.
+ *
+ * Principle (same idea Gather / WorkAdventure use):
+ *   1. The WORLD is shared  -> everyone sees the same office: who is online, where
+ *      they are, their status and the public chat. (see usePresence)
+ *   2. The DATA is scoped   -> each role only sees the panels and numbers that
+ *      match its responsibility. Rooms above your role are locked.
+ *   3. Privacy is automatic -> if someone is inside a room you cannot enter, you
+ *      see "Private room" and no task text instead of the real details.
+ */
+
+export const ROLE_ORDER: Role[] = ['Coordinator', 'Manager', 'Management'];
+export const rank = (r: Role): number => ROLE_ORDER.indexOf(r);
+export const atLeast = (viewer: Role, min: Role): boolean => rank(viewer) >= rank(min);
+
+export type RoleMeta = { label: string; short: string; scope: string; blurb: string; color: string };
+export const ROLE_META: Record<Role, RoleMeta> = {
+  Coordinator: {
+    label: 'HR Coordinator',
+    short: 'Coordinator',
+    scope: 'Your pod',
+    blurb: 'Sees their own pod, their own feedback queue and the shared office.',
+    color: '#0EA5E9',
+  },
+  Manager: {
+    label: 'HR Manager / Supervisor',
+    short: 'Manager',
+    scope: 'Your department',
+    blurb: 'Adds team comparisons, workload and the communication / pulse rooms.',
+    color: '#8B5CF6',
+  },
+  Management: {
+    label: 'Management',
+    short: 'Management',
+    scope: 'Whole organisation',
+    blurb: 'Adds organisation-wide health, every room and full presence detail.',
+    color: '#B8003F',
+  },
+};
+
+/* ───────────────────────── Insights panels ───────────────────────── */
+
+export type PanelId = 'kpis' | 'trend' | 'pipeline' | 'presence' | 'attention' | 'activity' | 'teams' | 'org';
+
+/** Lowest role that may see each panel. */
+export const PANEL_MIN: Record<PanelId, Role> = {
+  kpis: 'Coordinator',
+  trend: 'Coordinator',
+  pipeline: 'Coordinator',
+  presence: 'Coordinator',
+  attention: 'Coordinator',
+  activity: 'Coordinator',
+  teams: 'Manager',
+  org: 'Management',
+};
+export const canSeePanel = (role: Role, panel: PanelId): boolean => atLeast(role, PANEL_MIN[panel]);
+
+/* ───────────────────────── Rooms ───────────────────────── */
+
+export const lockedRoomsFor = (role: Role): string[] => ROOMS.filter((r) => !r.roles.includes(role)).map((r) => r.id);
+export const canEnterRoom = (role: Role, roomId: string): boolean => {
+  const r = ROOMS.find((x) => x.id === roomId);
+  return !!r && r.roles.includes(role);
+};
+
+/* ───────────────────────── Presence privacy ───────────────────────── */
+
+export const PRIVATE_ROOM = 'private';
+
+export type Redacted = { room: string | null; task: string; restricted: boolean };
+
+/**
+ * What `viewer` is allowed to know about `subject`.
+ *  - subject is in a room the viewer cannot enter  -> room hidden, task hidden.
+ *  - viewer ranks at or above the subject          -> full detail.
+ *  - viewer ranks below the subject                -> status + public room only, task is generic.
+ */
+export function redactPresence(viewer: Role, subject: Role, room: string | null, task: string): Redacted {
+  if (room && !canEnterRoom(viewer, room)) return { room: PRIVATE_ROOM, task: 'In a private room', restricted: true };
+  if (atLeast(viewer, subject)) return { room, task, restricted: false };
+  return { room, task: task ? 'Focused work' : '', restricted: false };
+}
+
+export const VISIBILITY_RULES: { who: string; sees: string }[] = [
+  { who: 'Everyone', sees: 'Your name, team, online status and which public room you are in.' },
+  { who: 'Same role or above', sees: 'Also your current task text.' },
+  { who: 'Lower roles', sees: 'Only “Focused work” — never the task itself.' },
+  { who: 'Anyone locked out of a room', sees: '“Private room” instead of where you are.' },
+];

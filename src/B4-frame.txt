@@ -1,0 +1,43 @@
+=== FILE: src/components/OfficeFrame.tsx ===
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+
+export type AgentState = { status: string; task: string; sx?: number; sy?: number };
+export type OfficeHandle = { send: (msg: Record<string, unknown>) => void };
+type Props = {
+  locked: string[];
+  onSelect: (id: string | null) => void;
+  onRoom: (id: string) => void;
+  onStates: (s: Record<string, AgentState>) => void;
+};
+
+const OfficeFrame = forwardRef<OfficeHandle, Props>(function OfficeFrame({ locked, onSelect, onRoom, onStates }, ref) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const lockedRef = useRef(locked);
+  const cb = useRef({ onSelect, onRoom, onStates });
+  cb.current = { onSelect, onRoom, onStates };
+  lockedRef.current = locked;
+
+  const send = (msg: Record<string, unknown>) => {
+    try { frame.current?.contentWindow?.postMessage(msg, '*'); } catch { /* frame not ready */ }
+  };
+  useImperativeHandle(ref, () => ({ send }));
+
+  useEffect(() => {
+    const h = (e: MessageEvent) => {
+      const d = e.data as { source?: string; type?: string; id?: string | null; states?: Record<string, AgentState> } | null;
+      if (!d || d.source !== 'dinig-office') return;
+      if (d.type === 'ready') send({ type: 'locked', rooms: lockedRef.current });
+      if (d.type === 'select') cb.current.onSelect(d.id ?? null);
+      if (d.type === 'room' && d.id) cb.current.onRoom(d.id);
+      if (d.type === 'states' && d.states) cb.current.onStates(d.states);
+    };
+    window.addEventListener('message', h);
+    return () => window.removeEventListener('message', h);
+  }, []);
+
+  useEffect(() => { send({ type: 'locked', rooms: locked }); }, [locked]);
+
+  return <iframe ref={frame} src="/office3d.html" title="DINIG virtual office" className="h-full w-full border-0" allow="fullscreen" />;
+});
+export default OfficeFrame;
+=== END OF FILE: src/components/OfficeFrame.tsx ===

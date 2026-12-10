@@ -5,14 +5,14 @@ import { GHOST, PRIMARY } from '@/data/engage';
 import { Panel, Seg } from '@/components/insights/Kit';
 import { PageHead } from '@/components/insights/Viz';
 import {
-  OVERDUE_DAYS, feedbackState, suggestedTheme, useEngagement,
+  ESCALATE_DAYS, feedbackState, rootCause, useEngagement,
 } from '@/lib/engagement';
 import type { FReply } from '@/lib/engagement';
 import { useSystemReportData } from '@/lib/systemReportData';
 
 const TYPES = [
   'Dashboard overview', 'Feedback status', 'Response times', 'Engagement',
-  'Suggested themes', 'WorkHub', 'Connect', 'Knowledge', 'All system reports',
+  'Root cause', 'WorkHub', 'Connect', 'Knowledge', 'All system reports',
 ] as const;
 type RType = (typeof TYPES)[number];
 type Period = 7 | 30 | 90 | 'all';
@@ -22,10 +22,10 @@ type ReportSection = { title: string; table: ReportTable };
 
 const CATALOG = [
   ['Dashboard overview', 'Current reportable HR indicators, operational counts, and source notes.'],
-  ['Feedback status', 'Anonymous feedback status, age, first response, and overdue follow-up.'],
+  ['Feedback status', 'Anonymous feedback, status, age, first response, and escalation.'],
   ['Response times', 'First response time and reply count for each feedback item in the period.'],
   ['Engagement', 'Weekly goals, HR response signals, and privacy-safe Lakad-Usap aggregates.'],
-  ['Suggested themes', 'Keyword-based suggested themes for concerns; these are not verified causes.'],
+  ['Root cause', 'Concern themes grouped into workload, pay, communication, schedule, growth, or other.'],
   ['WorkHub', 'Employee records, reassignment handovers, tasks, and standard procedures.'],
   ['Connect', 'Plan & Done, blockers, team-visible recognition, check-ins, buddies, awards, and groups.'],
   ['Knowledge', 'Concern routing, conflict cases, and knowledge repository entries.'],
@@ -88,19 +88,16 @@ export default function ReportsHub({
   const system = useSystemReportData(role);
   const [type, setType] = useState<RType>('Dashboard overview');
   const [days, setDays] = useState<Period>(30);
-  const [confidentialityConfirmed, setConfidentialityConfirmed] = useState(false);
   const rep = useMemo(() => {
-    const feedbackItems = e.live ? e.items : [];
-    const feedbackReplies = e.live ? e.replies : [];
     const now = Date.now();
     const cutoff = days === 'all' ? Number.NEGATIVE_INFINITY : now - days * 864e5;
     const inPeriod = (value: string) => {
       const time = Date.parse(value);
       return Number.isFinite(time) && time >= cutoff && time <= now;
     };
-    const items = feedbackItems.filter((item) => inPeriod(item.created_at));
+    const items = e.items.filter((item) => inPeriod(item.created_at));
     const itemIds = new Set(items.map((item) => item.id));
-    const replies = feedbackReplies.filter((reply) => itemIds.has(reply.feedback_id));
+    const replies = e.replies.filter((reply) => itemIds.has(reply.feedback_id));
     const repliesByItem = new Map<string, FReply[]>();
     for (const reply of replies) {
       const existing = repliesByItem.get(reply.feedback_id) ?? [];
@@ -118,7 +115,7 @@ export default function ReportsHub({
       : null;
     const goals = e.goals.filter((goal) => inPeriod(goal.created_at));
     const repliedCount = states.filter(({ state }) => state.replied).length;
-    const overdueCount = states.filter(({ state }) => state.overdue).length;
+    const escalatedCount = states.filter(({ state }) => state.escalated).length;
     const noReplyCount = states.filter(({ state, item }) => !state.replied && item.status !== 'Resolved').length;
     const today = new Date().toISOString().slice(0, 10);
     const openTasks = system.tasks.filter((task) => task.status !== 'Done');
@@ -128,12 +125,12 @@ export default function ReportsHub({
     const dashboard: ReportTable = {
       head: ['Dashboard indicator', 'Value', 'Data quality / scope'],
       rows: [
-        ['Feedback received', e.live ? items.length : 'Unavailable', 'Live Supabase data only; demo records are excluded.'],
-        ['Feedback resolved', e.live ? items.filter((item) => item.status === 'Resolved').length : 'Unavailable', 'Live Supabase data only; filtered by selected period.'],
-        ['Open feedback', e.live ? items.filter((item) => item.status !== 'Resolved').length : 'Unavailable', 'Live Supabase data only; filtered by selected period.'],
-        ['Average first response', !e.live ? 'Unavailable' : avgResponse == null ? 'No data' : `${avgResponse} hours`, `${responseHours.length} answered live items in the selected period.`],
-        [`Overdue follow-ups (${OVERDUE_DAYS}+ days)`, e.live ? overdueCount : 'Unavailable', 'Unresolved feedback by age; this does not confirm an automated escalation ran.'],
-        ['Feedback awaiting first reply', e.live ? noReplyCount : 'Unavailable', 'Derived from live anonymous feedback and replies.'],
+        ['Feedback received', items.length, 'Live or device data; filtered by selected period.'],
+        ['Feedback resolved', items.filter((item) => item.status === 'Resolved').length, 'Live or device data; filtered by selected period.'],
+        ['Open feedback', items.filter((item) => item.status !== 'Resolved').length, 'Live or device data; filtered by selected period.'],
+        ['Average first response', avgResponse == null ? 'No data' : `${avgResponse} hours`, `${responseHours.length} answered items in the selected period.`],
+        [`Escalated (${ESCALATE_DAYS}+ days)`, escalatedCount, 'Derived from unresolved feedback age.'],
+        ['Feedback awaiting first reply', noReplyCount, 'Derived from anonymous feedback and replies.'],
         ['Active WorkHub employee records', activeRecords.length, 'Current snapshot; all available records, not date-filtered.'],
         ['Open WorkHub tasks', openTasks.length, 'Current snapshot; all available records, not date-filtered.'],
         ['Overdue open WorkHub tasks', overdueTasks.length, 'Current snapshot; tasks due before today and not marked Done.'],
@@ -152,20 +149,20 @@ export default function ReportsHub({
       ],
     };
     const feedbackStatus: ReportTable = {
-      head: ['Feedback ID', 'Category', 'Status', 'Submitted at', 'Age (days)', 'First response at', 'Response hours', 'Reply count', 'Overdue'],
+      head: ['Feedback ID', 'Category', 'Anonymous feedback', 'Status', 'Submitted at', 'Age (days)', 'First response at', 'Response hours', 'Reply count', 'Escalated'],
       rows: states.map(({ item, state, replies: itemReplies }) => [
-        item.id, item.category, item.status, item.created_at,
+        item.id, item.category, item.content, item.status, item.created_at,
         Math.floor(state.ageDays), itemReplies[0]?.created_at ?? 'No reply',
         state.responseHours == null ? 'No reply' : Math.round(state.responseHours),
-        itemReplies.length, state.overdue ? 'Yes' : 'No',
+        itemReplies.length, state.escalated ? 'Yes' : 'No',
       ]),
     };
     const responseTimes: ReportTable = {
-      head: ['Feedback ID', 'Category', 'Status', 'Submitted at', 'First response at', 'Response hours', 'Reply count', 'Overdue'],
+      head: ['Feedback ID', 'Category', 'Status', 'Submitted at', 'First response at', 'Response hours', 'Reply count', 'Escalated'],
       rows: states.map(({ item, state, replies: itemReplies }) => [
         item.id, item.category, item.status, item.created_at, itemReplies[0]?.created_at ?? 'No reply',
         state.responseHours == null ? 'No reply' : Math.round(state.responseHours),
-        itemReplies.length, state.overdue ? 'Yes' : 'No',
+        itemReplies.length, state.escalated ? 'Yes' : 'No',
       ]),
     };
     const engagement: ReportTable = {
@@ -180,17 +177,17 @@ export default function ReportsHub({
     const causes = new Map<string, number>();
     for (const item of items) {
       if (item.category === 'Concern') {
-        const theme = suggestedTheme(item.content);
-        causes.set(theme, (causes.get(theme) ?? 0) + 1);
+        const cause = rootCause(item.content);
+        causes.set(cause, (causes.get(cause) ?? 0) + 1);
       }
     }
     const root: ReportTable = {
-      head: ['Suggested theme (keyword-based)', 'Count'],
-      rows: [...causes].sort((a, b) => b[1] - a[1]).map(([theme, count]) => [theme, count]),
+      head: ['Root cause (concerns)', 'Count'],
+      rows: [...causes].sort((a, b) => b[1] - a[1]).map(([cause, count]) => [cause, count]),
     };
     const repliesTable: ReportTable = {
-      head: ['Feedback ID', 'Reply date'],
-      rows: replies.map((reply) => [reply.feedback_id, reply.created_at]),
+      head: ['Feedback ID', 'Reply date', 'HR response'],
+      rows: replies.map((reply) => [reply.feedback_id, reply.created_at, reply.content]),
     };
     const goalsTable: ReportTable = {
       head: ['Goal ID', 'Created at', 'Employee', 'Week starting', 'Goal', 'Completed', 'Completed at'],
@@ -244,8 +241,8 @@ export default function ReportsHub({
     const reportSources: ReportTable = {
       head: ['Dataset', 'Source', 'Loaded records', 'Notes'],
       rows: [
-        ['Anonymous feedback', e.sourceModes.feedback, e.live ? e.items.length : 'Excluded', e.live ? 'No submitter identity is stored.' : 'Device/demo records are excluded from report measurements.'],
-        ['Feedback replies', e.sourceModes.replies, e.live ? e.replies.length : 'Excluded', e.live ? 'Replies contain no author identity.' : 'Device/demo records are excluded from report measurements.'],
+        ['Anonymous feedback', e.sourceModes.feedback, e.items.length, 'No submitter identity is stored.'],
+        ['Feedback replies', e.sourceModes.replies, e.replies.length, 'Replies contain no author identity.'],
         ['Weekly goals', e.sourceModes.goals, e.goals.length, 'Full-row HR report access.'],
         ['Lakad-Usap invitation detail', e.sourceModes.invitations, 'Not exported', 'Participant-scoped; privacy-safe aggregate reported separately.'],
         ...system.sources.map((source) => [source.dataset, source.mode, source.records, source.error || 'Loaded']),
@@ -289,7 +286,7 @@ export default function ReportsHub({
       { title: 'Feedback replies', table: repliesTable },
       { title: 'Response times', table: responseTimes },
       { title: 'Engagement signals', table: engagement },
-      { title: 'Suggested themes for concerns', table: root },
+      { title: 'Root cause of concerns', table: root },
       ...workhubSections,
       ...connectSections,
       ...knowledgeSections,
@@ -301,7 +298,7 @@ export default function ReportsHub({
       'Feedback status': [{ title: 'Feedback status', table: feedbackStatus }, { title: 'Feedback replies', table: repliesTable }],
       'Response times': [{ title: 'Response times', table: responseTimes }],
       Engagement: [{ title: 'Engagement signals', table: engagement }, { title: 'Weekly goals', table: goalsTable }, { title: 'Lakad-Usap', table: lakadSummary }],
-      'Suggested themes': [{ title: 'Suggested themes for concerns', table: root }],
+      'Root cause': [{ title: 'Root cause of concerns', table: root }],
       WorkHub: workhubSections,
       Connect: connectSections,
       Knowledge: knowledgeSections,
@@ -314,7 +311,7 @@ export default function ReportsHub({
       selectedSections: sectionsByType[type],
     };
   }, [
-    days, e.live, e.items, e.replies, e.goals, e.sourceModes.feedback,
+    days, e.items, e.replies, e.goals, e.sourceModes.feedback,
     e.sourceModes.goals, e.sourceModes.invitations, e.sourceModes.replies,
     system, type, ideas, kudos, scrolls, events,
   ]);
@@ -342,7 +339,6 @@ export default function ReportsHub({
       ['Prepared by', name],
       ['Generated at', new Date().toISOString()],
       ['Data source', sourceLabel],
-      ['Privacy', 'Confidential HR report. Free-text feedback and reply content are excluded from report tables. Handle all included records securely.'],
       [],
       ...sectionRows(rep.selectedSections),
     ];
@@ -355,7 +351,7 @@ export default function ReportsHub({
       ['Prepared by', name],
       ['Generated at', new Date().toISOString()],
       ['Data source', sourceLabel],
-      ['Privacy', 'Confidential HR report. Feedback and reply text, chat, presence, Lakad-Usap participant details, and private Pugay messages are excluded. Handle included records securely.'],
+      ['Privacy', 'Feedback is anonymous. Chat, presence, Lakad-Usap participant details, and private Pugay messages are excluded.'],
       [],
       ...sectionRows(rep.completeSections),
     ];
@@ -384,23 +380,13 @@ export default function ReportsHub({
           <Seg label="Period" value={days} onChange={setDays} options={[
             { v: 7, l: '7D' }, { v: 30, l: '30D' }, { v: 90, l: '90D' }, { v: 'all', l: 'All time' },
           ]} />
-          <button className={PRIMARY} disabled={loading || !!reportErrors.length || !confidentialityConfirmed} onClick={() => window.print()}><Printer size={13} />Print / Save PDF</button>
-          <button className={GHOST} disabled={loading || !!reportErrors.length || !confidentialityConfirmed} onClick={downloadSelected}><Download size={13} />Download selected CSV</button>
-          <button className={GHOST} disabled={loading || !!reportErrors.length || !confidentialityConfirmed} onClick={downloadComplete}><Download size={13} />Download all reports CSV</button>
+          <button className={PRIMARY} disabled={loading || !!reportErrors.length} onClick={() => window.print()}><Printer size={13} />Print / Save PDF</button>
+          <button className={GHOST} disabled={loading || !!reportErrors.length} onClick={downloadSelected}><Download size={13} />Download selected CSV</button>
+          <button className={GHOST} disabled={loading || !!reportErrors.length} onClick={downloadComplete}><Download size={13} />Download all reports CSV</button>
         </div>
-        <label className="mt-3 flex max-w-4xl items-start gap-2 text-xs leading-relaxed text-neutral-700">
-          <input
-            type="checkbox"
-            className="mt-0.5 accent-[#B8003F]"
-            checked={confidentialityConfirmed}
-            onChange={(event) => setConfidentialityConfirmed(event.target.checked)}
-          />
-          <span>I will handle this confidential HR report securely, share it only with authorized people, and verify its data source and scope before use.</span>
-        </label>
         <p className="mt-2 text-[11px] text-neutral-500">{periodLabel} · {sourceLabel}. Current operational/reference tables are included as snapshots.</p>
         {loading && <p role="status" className="mt-2 text-xs text-neutral-600">Loading every report source…</p>}
         {!!reportErrors.length && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">Some report sources failed to load; exports are disabled to avoid an incomplete report. {reportErrors.join(' ')}</p>}
-        {!e.live && <p role="status" className="mt-2 text-xs text-amber-800">Feedback measures are unavailable; local demo submissions and replies are excluded from report tables and exports.</p>}
         {system.aggregates.error && <p role="alert" className="mt-2 text-xs font-semibold text-amber-700">Monthly privacy-safe team totals are unavailable: {system.aggregates.error}</p>}
       </Panel>
       <Panel title="Available reports and data scope" hint="The full package respects Supabase row-level security and excludes private or ephemeral data.">
@@ -422,7 +408,6 @@ export default function ReportsHub({
       <section id="report-sheet" className="glass-tile p-5">
         <div className="flex items-center gap-2 text-neutral-900"><FileText size={18} /><h2 className="text-lg font-semibold">DINIG {type}</h2></div>
         <p className="text-[11px] text-neutral-500">{periodLabel} · prepared by {name} · {new Date().toLocaleDateString()} · {sourceLabel}</p>
-        <p className="mt-1 text-[11px] font-semibold text-neutral-600">Confidential HR report · share only with authorized people.</p>
         {rep.selectedSections.map(({ title, table }) => (
           <div key={title} className="mt-4"><h3 className="text-sm font-semibold capitalize">{title}</h3><Tbl {...table} /></div>
         ))}

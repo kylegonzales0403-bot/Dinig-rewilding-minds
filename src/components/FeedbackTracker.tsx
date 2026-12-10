@@ -1,8 +1,8 @@
-import { AlertTriangle, Check } from 'lucide-react';
-import { OVERDUE_DAYS, feedbackState } from '@/lib/engagement';
+import { ArrowUpCircle, Check } from 'lucide-react';
+import { ESCALATE_DAYS, feedbackState } from '@/lib/engagement';
 import type { FItem, FReply } from '@/lib/engagement';
 
-/** Status tracking for one feedback item, including age-based overdue follow-up. */
+/** Status tracking for one grievance: Submitted -> In review -> Responded (response time) -> Resolved, with auto-escalation. */
 export default function FeedbackTracker({ item, replies }: { item: FItem; replies: FReply[] }) {
   const f = feedbackState(item, replies);
   const steps = [
@@ -19,7 +19,7 @@ export default function FeedbackTracker({ item, replies }: { item: FItem; replie
           {i < steps.length - 1 && <span className="text-neutral-300">›</span>}
         </span>
       ))}
-      {f.overdue && <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900"><AlertTriangle size={11} />Overdue follow-up ({OVERDUE_DAYS}+ days)</span>}
+      {f.escalated && <span className="inline-flex items-center gap-1 rounded-full bg-[#B8003F] px-2 py-0.5 font-semibold text-white"><ArrowUpCircle size={11} />Escalated to Management ({ESCALATE_DAYS}+ days)</span>}
     </div>
   );
 }

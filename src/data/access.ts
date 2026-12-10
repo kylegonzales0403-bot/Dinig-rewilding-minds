@@ -9,12 +9,19 @@ import type { Role } from '@/data/dinig';
  * of employee-level HR workflows.
  */
 
-export const ROLE_ORDER: Role[] = ['Coordinator', 'Manager', 'Management'];
+export const ROLE_ORDER: Role[] = ['Employee', 'Coordinator', 'Manager', 'Management'];
 export const rank = (r: Role): number => ROLE_ORDER.indexOf(r);
 export const atLeast = (viewer: Role, min: Role): boolean => rank(viewer) >= rank(min);
 
 export type RoleMeta = { label: string; short: string; scope: string; blurb: string; color: string };
 export const ROLE_META: Record<Role, RoleMeta> = {
+  Employee: {
+    label: 'Employee',
+    short: 'Employee',
+    scope: 'Your own account',
+    blurb: 'Views your employee file, submits confidential grievances and receives private HR updates.',
+    color: '#10B981',
+  },
   Coordinator: {
     label: 'HR Coordinator',
     short: 'Coordinator',

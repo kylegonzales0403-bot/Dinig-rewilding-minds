@@ -9,6 +9,7 @@ export type DemoAccount = {
 
 // Fictional credentials for local demos only; never use these for real accounts.
 export const DEMO_ACCOUNTS: DemoAccount[] = [
+  { name: 'Sam Employee', email: 'sam.employee@dinig.test', password: 'DinigEmployeeDemo123!', role: 'Employee' },
   { name: 'Alaisa Guillena', email: 'alaisa.guillena@dinig.test', password: 'DoHiAWUdJ0x0bJAG', role: 'Coordinator' },
   { name: 'Kyle Aaron Gonzales', email: 'kyle.aaron.gonzales@dinig.test', password: 'IvJuwGV5N5MMJG4J', role: 'Coordinator' },
   { name: 'Mark Christian Mineque', email: 'mark.christian.mineque@dinig.test', password: '6CWiKgsl98fn3rDf', role: 'Coordinator' },

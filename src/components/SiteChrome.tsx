@@ -20,8 +20,8 @@ const FEATS: [string, string][] = [
   ['Engagement insights', 'Pulse surveys, response times and engagement trends that show whether HR is making a difference.'],
 ];
 const STEPS: [string, string][] = [
-  ['Employees', 'Sign up, check the Home dashboard, send a suggestion or appreciation, and give kudos to coworkers.'],
-  ['HR', 'Open the Suggestion Inbox, reply, mark status (Open, In review, Resolved) and plan programs from what you hear.'],
+  ['Employees', 'Use your private employee dashboard, review your employee file, submit a confidential grievance or an anonymous suggestion, and get updates from HR.'],
+  ['HR', 'HR Coordinators work assigned grievances and employee records. HR Managers oversee and assign cases, manage the full workflow and review reports.'],
   ['Everyone', 'Follow the DINIG cycle from TINIG (voice) to UNLAD (improve) and watch the metrics move.'],
 ];
 

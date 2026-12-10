@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRightLeft, BellRing, BookOpen, Briefcase, CheckCircle2, Circle, ClipboardList, FolderOpen, Plus, Send, ShieldCheck } from 'lucide-react';
 import { COORDS, initials } from '@/data/dinig';
 import type { Role } from '@/data/dinig';
@@ -8,6 +8,7 @@ import {
 } from '@/data/engage';
 import type { EmployeeRecord, ReassignStatus, Reassignment, Sop, TableApi, WorkTask } from '@/data/engage';
 import { EMP_STATUS } from '@/data/engage';
+import { supabase } from '@/lib/supabase';
 import { Avatar, Callout, CountUp, Empty, Frame, LockedPanel, Meter, Panel, Pill, Row, Seg, Stat } from '@/components/insights/Kit';
 import { PageHead } from '@/components/insights/Viz';
 
@@ -34,22 +35,38 @@ const ModeNote = ({ mode, error }: { mode: 'cloud' | 'device'; error: string }) 
 
 /* ───────────────────────── Employee records ───────────────────────── */
 
-function Records({ api, hr, me }: { api: TableApi<EmployeeRecord>; hr: boolean; me: string }) {
-  const [f, setF] = useState({ name: '', team: '', position: 'HR Coordinator', assignment: '' });
+function Records({ api, hr, userId }: { api: TableApi<EmployeeRecord>; hr: boolean; userId: string | null }) {
+  const [f, setF] = useState({ employeeId: '', name: '', team: '', position: 'HR Coordinator', assignment: '' });
   const [busy, setBusy] = useState(false);
-  const rows = hr ? api.rows : api.rows.filter((r) => r.name === me);
+  const [employees, setEmployees] = useState<{ id: string; display_name: string }[]>([]);
+  const rows = hr ? api.rows : userId ? api.rows.filter((r) => r.employee_id === userId) : [];
+
+  useEffect(() => {
+    if (!hr || !supabase) return;
+    let active = true;
+    void supabase.from('profiles').select('id, display_name, app_role').eq('app_role', 'Employee').order('display_name')
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setEmployees([]);
+          return;
+        }
+        setEmployees((data ?? []).map((p) => ({ id: p.id, display_name: p.display_name })));
+      });
+    return () => { active = false; };
+  }, [hr]);
 
   const create = async () => {
     if (!f.name.trim() || busy) return;
     setBusy(true);
-    const made = await api.add({ name: f.name.trim(), team: f.team.trim(), position: f.position.trim(), assignment: f.assignment.trim(), status: 'Active', docs: blankDocs(false), notes: '' });
+    const made = await api.add({ employee_id: f.employeeId || null, name: f.name.trim(), team: f.team.trim(), position: f.position.trim(), assignment: f.assignment.trim(), status: 'Active', docs: blankDocs(false), notes: '' });
     setBusy(false);
-    if (made) setF({ name: '', team: '', position: 'HR Coordinator', assignment: '' });
+    if (made) setF({ employeeId: '', name: '', team: '', position: 'HR Coordinator', assignment: '' });
   };
   const importRoster = async () => {
     setBusy(true);
     for (const c of COORDS) {
-      await api.add({ name: c.name, team: c.team, position: c.role, assignment: `${c.team} desk`, status: 'Active', docs: blankDocs(false), notes: '' });
+      await api.add({ employee_id: null, name: c.name, team: c.team, position: c.role, assignment: `${c.team} desk`, status: 'Active', docs: blankDocs(false), notes: '' });
     }
     setBusy(false);
   };
@@ -63,7 +80,8 @@ function Records({ api, hr, me }: { api: TableApi<EmployeeRecord>; hr: boolean; 
       {hr && (
         <Panel className="lg:col-span-4" title="Add an employee record" hint="One place for profile, assignment and documents">
           <div className="space-y-2.5">
-            <div><label className={LABEL} htmlFor="wh-name">Full name</label><input id="wh-name" className={INPUT} list="wh-names" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Kate Carange" /><datalist id="wh-names">{COORDS.map((c) => <option key={c.id} value={c.name} />)}</datalist></div>
+            {employees.length > 0 && <div><label className={LABEL} htmlFor="wh-employee">Link to employee account</label><select id="wh-employee" className={INPUT} value={f.employeeId} onChange={(e) => { const employee = employees.find((p) => p.id === e.target.value); setF({ ...f, employeeId: e.target.value, name: employee?.display_name ?? f.name }); }}><option value="">Unlinked record</option>{employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.display_name}</option>)}</select></div>}
+            <div><label className={LABEL} htmlFor="wh-name">Full name</label><input id="wh-name" className={INPUT} list="wh-names" value={f.name} onChange={(e) => setF({ ...f, employeeId: '', name: e.target.value })} placeholder="e.g. Kate Carange" /><datalist id="wh-names">{COORDS.map((c) => <option key={c.id} value={c.name} />)}</datalist></div>
             <div className="grid grid-cols-2 gap-2">
               <div><label className={LABEL} htmlFor="wh-team">Team</label><input id="wh-team" className={INPUT} value={f.team} onChange={(e) => setF({ ...f, team: e.target.value })} placeholder="Onboarding" /></div>
               <div><label className={LABEL} htmlFor="wh-pos">Position</label><input id="wh-pos" className={INPUT} value={f.position} onChange={(e) => setF({ ...f, position: e.target.value })} /></div>
@@ -354,15 +372,20 @@ function Sops({ api, hr }: { api: TableApi<Sop>; hr: boolean }) {
 
 /* ───────────────────────── WorkHub shell ───────────────────────── */
 
-export default function WorkHub({ role, myName }: { role: Role; myName: string }) {
+export default function WorkHub({ role, myName, userId }: { role: Role; myName: string; userId: string | null }) {
   const hr = isHr(role);
   const [sub, setSub] = useState<Sub>('Records');
+  const visibleSubs = role === 'Employee' ? ['Records'] as Sub[] : SUBS;
   const rec = useTable<EmployeeRecord>('workhub_records', SEED_RECORDS, role);
   const re = useTable<Reassignment>('workhub_reassignments', SEED_REASSIGN, role);
   const tk = useTable<WorkTask>('workhub_tasks', SEED_TASKS, role);
   const sop = useTable<Sop>('workhub_sops', SEED_SOPS, role);
 
-  const myRecs = hr ? rec.rows : rec.rows.filter((r) => r.name === myName);
+  const canManageRecords = role === 'Coordinator' || role === 'Manager';
+  const myRecs = useMemo(
+    () => canManageRecords ? rec.rows : userId ? rec.rows.filter((r) => r.employee_id === userId) : [],
+    [canManageRecords, rec.rows, userId],
+  );
   const myTasks = hr ? tk.rows : tk.rows.filter((t) => t.owner === myName);
   const open = re.rows.filter((r) => r.status !== 'Completed');
   const complete = myRecs.length ? Math.round(myRecs.reduce((a, r) => a + docPct(r), 0) / myRecs.length) : 0;
@@ -396,7 +419,7 @@ export default function WorkHub({ role, myName }: { role: Role; myName: string }
         eyebrow={<><Briefcase size={12} />TINIG · Express · operations hub</>}
         title="WorkHub"
         sub="Employee records, reassignments, tasks and procedures in one place, so nothing is lost when people move."
-        right={<Seg label="WorkHub section" value={sub} onChange={setSub} options={SUBS.map((v) => ({ v, l: v }))} />}
+        right={<Seg label="WorkHub section" value={sub} onChange={setSub} options={visibleSubs.map((v) => ({ v, l: v }))} />}
       />
       <Frame>
         <Row cols="grid-cols-2 lg:grid-cols-4">
@@ -415,7 +438,7 @@ export default function WorkHub({ role, myName }: { role: Role; myName: string }
             </ul>
           </Panel>
         )}
-        {sub === 'Records' && <Records api={rec} hr={hr} me={myName} />}
+        {sub === 'Records' && <Records api={rec} hr={canManageRecords} userId={userId} />}
         {sub === 'Reassignments' && <Reassignments re={re} rec={rec} hr={hr} me={myName} />}
         {sub === 'Tasks' && <Tasks api={tk} hr={hr} me={myName} />}
         {sub === 'SOPs' && <Sops api={sop} hr={hr} />}

@@ -47,6 +47,7 @@ const series = (seed: number, end: number, rise: number, noise: number, n: numbe
   return Array.from({ length: n }, (_, i) => clamp(end - rise * (1 - i / (n - 1)) + (r() - 0.5) * noise, lo, hi));
 };
 const SCOPE: Record<Role, { seed: number; eng: number; part: number; resp: number; vol: number }> = {
+  Employee: { seed: 5, eng: 60, part: 0, resp: 0, vol: 0 },
   Coordinator: { seed: 11, eng: 66, part: 78, resp: 1.4, vol: 3 },
   Manager: { seed: 23, eng: 64, part: 72, resp: 1.8, vol: 6 },
   Management: { seed: 37, eng: 62, part: 69, resp: 2.1, vol: 11 },

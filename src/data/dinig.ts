@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
-export type Role = 'Coordinator' | 'Manager' | 'Management';
+export type Role = 'Employee' | 'Coordinator' | 'Manager' | 'Management';
 export const isRole = (value: unknown): value is Role =>
-  value === 'Coordinator' || value === 'Manager' || value === 'Management';
+  value === 'Employee' || value === 'Coordinator' || value === 'Manager' || value === 'Management';
 export type Coord = { id: string; name: string; role: string; emoji: string; color: string; team: string; teamColor: string };
 export type Scroll = { id: number; type: string; text: string; stage: number; anon: boolean; rating?: number };
 export type Idea = { id: number; t: string; votes: number; mine?: boolean; status: 'Proposed' | 'Approved' | 'Scheduled' | 'Done' };

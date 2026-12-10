@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   BookOpen, Briefcase, ChevronDown, Compass, FileBarChart, HeartHandshake, Home,
-  Inbox, LayoutDashboard, LogOut, Network, User, Users,
+  Inbox, LayoutDashboard, LogOut, Network, ShieldCheck, User, Users,
 } from 'lucide-react';
 import Landing from './components/Landing';
 import RoleDashboard from './components/RoleDashboard';
@@ -20,6 +20,7 @@ import { usePresence } from '@/hooks/usePresence';
 import { AnonymousFeedbackBox, SuggestionInbox } from '@/components/SuggestionViews';
 import ConnectHub from '@/components/ConnectHub';
 import WorkHub from '@/components/WorkHub';
+import Grievances, { EmployeeDashboard } from '@/components/Grievances';
 import { KnowledgeHub } from '@/components/CommunityHub';
 import Launcher from '@/components/Launcher';
 import type { LauncherTile } from '@/components/Launcher';
@@ -28,13 +29,15 @@ import Messenger from './components/Messenger';
 import type { Go } from './components/HomeDashboard';
 import { contrastTextColor } from '@/lib/utils';
 
-type Tab = 'Home' | 'Dashboard' | 'Overview' | 'People' | 'Team' | 'Connect' | 'WorkHub' | 'Knowledge' | 'Suggestion Inbox' | 'Reports';
+type Tab = 'Home' | 'Dashboard' | 'Overview' | 'People' | 'Team' | 'Connect' | 'WorkHub' | 'Knowledge' | 'Suggestion Inbox' | 'Grievances' | 'Reports';
 const ROLE_TABS: Record<Role, Tab[]> = {
-  Coordinator: ['Home', 'Dashboard', 'Overview', 'People', 'Team', 'Connect', 'WorkHub', 'Knowledge', 'Suggestion Inbox'],
-  Manager: ['Home', 'Dashboard', 'Overview', 'People', 'Team', 'Connect', 'WorkHub', 'Knowledge', 'Suggestion Inbox', 'Reports'],
+  Employee: ['Home', 'Dashboard', 'Overview', 'Connect', 'WorkHub', 'Knowledge', 'Grievances'],
+  Coordinator: ['Home', 'Dashboard', 'Overview', 'People', 'Team', 'Connect', 'WorkHub', 'Knowledge', 'Suggestion Inbox', 'Grievances'],
+  Manager: ['Home', 'Dashboard', 'Overview', 'People', 'Team', 'Connect', 'WorkHub', 'Knowledge', 'Suggestion Inbox', 'Grievances', 'Reports'],
   Management: ['Home', 'Dashboard'],
 };
 const ROLE_LABEL: Record<Role, string> = {
+  Employee: 'Employee',
   Coordinator: 'HR Coordinator',
   Manager: 'HR Manager / Supervisor',
   Management: 'Management',
@@ -46,6 +49,7 @@ const TASK_BY_TAB: Partial<Record<Tab, string>> = {
   People: 'Finding a teammate',
   Team: 'Checking team information',
   'Suggestion Inbox': 'Replying to anonymous suggestions',
+  Grievances: 'Reviewing confidential grievance updates',
 };
 const TAB_ICON: Record<Tab, ReactNode> = {
   Home: <Home size={22} />,
@@ -58,8 +62,9 @@ const TAB_ICON: Record<Tab, ReactNode> = {
   Reports: <FileBarChart size={22} />,
   Knowledge: <BookOpen size={22} />,
   'Suggestion Inbox': <Inbox size={22} />,
+  Grievances: <ShieldCheck size={22} />,
 };
-const DOCK_GROUPS: Tab[][] = [['Home', 'Dashboard', 'Overview'], ['People', 'Team'], ['Connect', 'WorkHub', 'Knowledge'], ['Suggestion Inbox', 'Reports']];
+const DOCK_GROUPS: Tab[][] = [['Home', 'Dashboard', 'Overview'], ['People', 'Team'], ['Connect', 'WorkHub', 'Knowledge', 'Grievances'], ['Suggestion Inbox', 'Reports']];
 const ROOM_TAB: Record<string, Tab> = {
   central: 'Dashboard',
   announce: 'WorkHub',
@@ -91,9 +96,10 @@ function PageTitle({ icon, title, sub }: { icon: ReactNode; title: string; sub?:
 
 export default function App() {
   const [signedIn, setSignedIn] = useState('');
+  const [userId, setUserId] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [tab, setTab] = useState<Tab>('Home');
-  const [role, setRole] = useLocal<Role>('dinig.role', 'Coordinator');
+  const [role, setRole] = useLocal<Role>('dinig.role', 'Employee');
   const [selected, setSelected] = useState<string | null>(null);
   const [kudosFor, setKudosFor] = useState<string | null>(null);
   const [beans, setBeans] = useLocal<number>('dinig.beans', 400);
@@ -131,12 +137,16 @@ export default function App() {
         const { data } = await supabase.auth.getSession();
         const uid = data.session?.user.id;
         if (uid) {
+          setUserId(uid);
           const { data: profile } = await supabase.from('profiles').select('display_name, app_role').eq('id', uid).maybeSingle();
-          if (isRole(profile?.app_role)) setRole(profile.app_role);
+          setRole(isRole(profile?.app_role) ? profile.app_role : 'Employee');
           setSignedIn(profile?.display_name || data.session!.user.email?.split('@')[0] || 'Guest');
         }
         const { data: subscription } = supabase.auth.onAuthStateChange((event) => {
-          if (event === 'SIGNED_OUT') setSignedIn('');
+          if (event === 'SIGNED_OUT') {
+            setSignedIn('');
+            setUserId(null);
+          }
         });
         cleanupRef.current = () => subscription.subscription.unsubscribe();
       } else {
@@ -148,8 +158,9 @@ export default function App() {
     return () => { cleanupRef.current?.(); };
   }, [setRole]);
 
-  const enterApp = (name: string, accountRole: Role = 'Coordinator') => {
+  const enterApp = (name: string, accountRole: Role = 'Employee', accountId: string | null = null) => {
     setSignedIn(name);
+    setUserId(accountId);
     setRole(accountRole);
     setTab('Home');
   };
@@ -172,6 +183,7 @@ export default function App() {
     { id: 'WorkHub', title: 'WorkHub', desc: 'Records, tasks and SOPs in one place.', icon: icon('WorkHub'), size: 'col-span-1 md:col-span-3 lg:col-span-3' },
     { id: 'Knowledge', title: 'Knowledge', desc: 'Concern routing, conflict center and the repository.', icon: icon('Knowledge'), size: 'col-span-1 md:col-span-2 lg:col-span-4' },
     { id: 'Suggestion Inbox', title: 'Suggestion Inbox', desc: 'Read and reply to anonymous suggestions.', icon: icon('Suggestion Inbox'), size: 'col-span-1 md:col-span-2 lg:col-span-4' },
+    { id: 'Grievances', title: 'Grievances', desc: 'Submit a confidential concern and follow private HR updates.', icon: icon('Grievances'), size: 'col-span-1 md:col-span-2 lg:col-span-4' },
     { id: 'Overview', title: 'Overview', desc: 'About DINIG and the anonymous suggestion box.', icon: icon('Overview'), size: 'col-span-2 md:col-span-2 lg:col-span-4' },
     { id: 'People', title: 'People', desc: `${COORDS.length} teammates`, icon: icon('People'), size: 'col-span-1 md:col-span-3 lg:col-span-6' },
     { id: 'Team', title: 'Team', desc: 'Team directory and roles.', icon: icon('Team'), size: 'col-span-1 md:col-span-3 lg:col-span-6' },
@@ -222,6 +234,7 @@ export default function App() {
                   if (hasSupabase && supabase) void supabase.auth.signOut();
                   try { localStorage.removeItem('dinig.user'); } catch { /* storage unavailable */ }
                   setSignedIn('');
+                  setUserId(null);
                 }} className="flex w-full items-center gap-2 rounded-2xl px-3 py-2 text-left text-sm font-bold text-[#B8003F] hover:bg-white/60">
                   <LogOut size={15} />Log out
                 </button>
@@ -237,8 +250,14 @@ export default function App() {
             {tab === 'Home' && <Launcher name={signedIn} roleLabel={ROLE_LABEL[role]} role={role} tiles={visibleTiles} onOpen={(id) => setTab(id as Tab)} />}
             {tab === 'Dashboard' && (
               <>
-                <RoleDashboard name={signedIn} role={role} onGo={goTo} />
-                {role !== 'Management' && <HomeDashboard name={signedIn} roleLabel={ROLE_LABEL[role]} role={role} kudos={kudos} beans={beans} ideas={ideas} scrolls={scrolls} events={events} peers={peers} onGo={goTo} />}
+                {role === 'Employee' ? (
+                  <EmployeeDashboard userId={userId} onOpenGrievances={() => setTab('Grievances')} onOpenWorkHub={() => setTab('WorkHub')} />
+                ) : (
+                  <>
+                    <RoleDashboard name={signedIn} role={role} onGo={goTo} />
+                    {role !== 'Management' && <HomeDashboard name={signedIn} roleLabel={ROLE_LABEL[role]} role={role} kudos={kudos} beans={beans} ideas={ideas} scrolls={scrolls} events={events} peers={peers} onGo={goTo} />}
+                  </>
+                )}
               </>
             )}
             {tab === 'Overview' && (
@@ -299,9 +318,10 @@ export default function App() {
               </>
             )}
             {tab === 'Connect' && <ConnectHub role={role} myName={signedIn} />}
-            {tab === 'WorkHub' && <WorkHub role={role} myName={signedIn} />}
+            {tab === 'WorkHub' && <WorkHub role={role} myName={signedIn} userId={userId} />}
             {tab === 'Knowledge' && <KnowledgeHub role={role} myName={signedIn} />}
             {tab === 'Suggestion Inbox' && <SuggestionInbox myName={signedIn} />}
+            {tab === 'Grievances' && role !== 'Management' && <Grievances role={role} userId={userId} />}
             {tab === 'Reports' && role === 'Manager' && <ReportsHub role={role} name={signedIn} ideas={ideas} kudos={kudos} scrolls={scrolls} events={events} />}
             <PublicFooter compact />
           </div>

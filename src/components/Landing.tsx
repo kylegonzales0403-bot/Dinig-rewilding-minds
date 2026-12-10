@@ -17,12 +17,12 @@ const LOCAL_DEMO_ENABLED = import.meta.env.DEV;
 const PRIVACY_SECTIONS = [
   { t: 'What we collect', d: 'Real accounts use your name and work email. Local demo accounts use fictional identities and fixed test credentials only.' },
   { t: 'How it is protected', d: 'Real accounts use Supabase authentication, which stores passwords as one-way hashes. Local demo accounts are fictional test credentials only and must never be used for real people.' },
-  { t: 'Who can see your data', d: 'Only you and your teammates in the same office. Your profile and password are private to you; team chats are visible to members of your workspace only.' },
+  { t: 'Who can see your data', d: 'Anonymous suggestions are not linked to your identity. Confidential grievances and employee files are linked to your account: you can see your own, your assigned HR coordinator can work on your grievance, and HR managers can oversee all cases.' },
   { t: 'Your rights', d: 'You can update your profile at any time, and you may ask for your account to be removed. Forgot your password? Use "Forgot password?" on the login screen — a reset link goes only to your own email.' },
   { t: 'No selling, ever', d: 'Your information is never sold, rented or shared with advertisers. It stays inside DINIG, used only to run the office you signed up for.' },
 ];
 
-export default function Landing({ onEnter }: { onEnter: (name: string, role?: Role) => void }) {
+export default function Landing({ onEnter }: { onEnter: (name: string, role?: Role, userId?: string | null) => void }) {
   const [mode, setMode] = useState<Mode>('landing');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -83,7 +83,7 @@ export default function Landing({ onEnter }: { onEnter: (name: string, role?: Ro
         const { data } = await supabase.auth.getUser();
         const mail2 = data.user?.email || '';
         const { data: prof } = await supabase.from('profiles').select('display_name, app_role').eq('id', data.user!.id).maybeSingle();
-        onEnter(prof?.display_name || mail2.split('@')[0], isRole(prof?.app_role) ? prof.app_role : 'Coordinator');
+        onEnter(prof?.display_name || mail2.split('@')[0], isRole(prof?.app_role) ? prof.app_role : 'Employee', data.user?.id ?? null);
       } catch (e2) {
         setErr(e2 instanceof Error ? e2.message : 'Could not update the password. Try again.');
       } finally { setBusy(false); }
@@ -112,14 +112,16 @@ export default function Landing({ onEnter }: { onEnter: (name: string, role?: Ro
     setBusy(true);
     try {
       if (mode === 'signup') {
-        const { error } = await supabase.auth.signUp({ email: mail, password: pass, options: { data: { display_name: name.trim() } } });
+        const { data, error } = await supabase.auth.signUp({ email: mail, password: pass, options: { data: { display_name: name.trim() } } });
         if (error) throw error;
-        const { data: u } = await supabase.auth.getUser();
-        const { error: perr } = await supabase
-          .from('profiles')
-          .insert({ id: u.user!.id, display_name: name.trim() });
-        if (perr) throw perr;
-        onEnter(name.trim(), 'Coordinator');
+        if (!data.user) throw new Error('Account creation did not return a user. Please try again.');
+        if (!data.session) {
+          setMode('login');
+          setPass('');
+          setNotice('Account created. Check your work email to confirm it, then log in.');
+          return;
+        }
+        onEnter(name.trim(), 'Employee', data.user.id);
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email: mail, password: pass });
         if (error) throw error;
@@ -128,7 +130,7 @@ export default function Landing({ onEnter }: { onEnter: (name: string, role?: Ro
           .select('display_name, app_role')
           .eq('id', data.user!.id)
           .maybeSingle();
-        onEnter(prof?.display_name || mail.split('@')[0], isRole(prof?.app_role) ? prof.app_role : 'Coordinator');
+        onEnter(prof?.display_name || mail.split('@')[0], isRole(prof?.app_role) ? prof.app_role : 'Employee', data.user!.id);
       }
     } catch (e2) {
       const msg = e2 instanceof Error ? e2.message : 'Something went wrong. Try again.';
@@ -226,7 +228,7 @@ export default function Landing({ onEnter }: { onEnter: (name: string, role?: Ro
               <div className="mt-12">
                 <h1 className="text-3xl font-extrabold tracking-tight text-[#172A2A] sm:text-4xl">{mode === 'signup' ? 'Create your account' : mode === 'login' ? 'Welcome back!' : mode === 'forgot' ? 'Reset your password' : 'Set a new password'}</h1>
                 <p className="mt-2 text-sm text-slate-500">
-                  {mode === 'signup' ? 'Join your HR team in one connected workspace.'
+                  {mode === 'signup' ? 'Join your organization in one connected workspace.'
                     : mode === 'login' ? 'Please log in to your account.'
                     : mode === 'forgot' ? 'Enter your work email and we’ll send you a reset link.'
                     : 'Choose a new password for your account.'}

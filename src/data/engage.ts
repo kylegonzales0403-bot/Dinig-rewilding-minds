@@ -51,7 +51,7 @@ export const weekStart = (d: Date = new Date()): string => {
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
 };
 export const quarterOf = (d: Date = new Date()): string => `Q${Math.floor(d.getMonth() / 3) + 1} ${d.getFullYear()}`;
-export const isHr = (role: Role): boolean => role === 'Manager' || role === 'Management';
+export const isHr = (role: Role): boolean => role === 'Coordinator' || role === 'Manager';
 export const sameMonth = (iso: string, d: Date = new Date()): boolean => {
   const x = new Date(iso);
   return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth();
@@ -178,6 +178,7 @@ export const DOC_LIST = ['Employment contract', 'Valid government IDs', 'NBI / p
 export const EMP_STATUS = ['Active', 'On reassignment', 'On leave', 'Separated'] as const;
 
 export type EmployeeRecord = Base & {
+  employee_id: string | null;
   name: string; team: string; position: string; assignment: string;
   status: (typeof EMP_STATUS)[number]; docs: DocItem[]; notes: string;
 };
@@ -207,7 +208,7 @@ const at = (days: number): string => new Date(Date.now() + days * 86400000).toIS
 const AGO = (d: number): string => new Date(Date.now() - d * 86400000).toISOString();
 
 export const SEED_RECORDS: EmployeeRecord[] = COORDS.map((c, i) => ({
-  id: `seed-rec-${c.id}`, created_at: AGO(30 - i), name: c.name, team: c.team, position: c.role,
+  id: `seed-rec-${c.id}`, created_at: AGO(30 - i), employee_id: null, name: c.name, team: c.team, position: c.role,
   assignment: `${c.team} desk`, status: 'Active' as const,
   docs: DOC_LIST.map((name, j) => ({ name, done: (i + j) % 4 !== 0 })), notes: '',
 }));

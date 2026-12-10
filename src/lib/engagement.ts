@@ -88,6 +88,76 @@ export function useFeedback() {
   return { items, replies, live: !!supabase, loading, error };
 }
 
+export type ManagementSummary = {
+  feedback_total: number;
+  open_total: number;
+  resolved_total: number;
+  escalated_total: number;
+  category_counts: Record<string, number>;
+  theme_counts: Record<string, number>;
+  response_count: number;
+  average_response_hours: number | null;
+  response_within_target: number;
+  weekly_goals_done: number;
+  weekly_goals_total: number;
+  invites_done: number;
+  invites_total: number;
+};
+
+const EMPTY_MANAGEMENT_SUMMARY: ManagementSummary = {
+  feedback_total: 0,
+  open_total: 0,
+  resolved_total: 0,
+  escalated_total: 0,
+  category_counts: {},
+  theme_counts: {},
+  response_count: 0,
+  average_response_hours: null,
+  response_within_target: 0,
+  weekly_goals_done: 0,
+  weekly_goals_total: 0,
+  invites_done: 0,
+  invites_total: 0,
+};
+
+export function useManagementSummary(enabled: boolean) {
+  const [summary, setSummary] = useState<ManagementSummary | null>(null);
+  const [loading, setLoading] = useState(enabled);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!enabled) {
+      setSummary(null);
+      setLoading(false);
+      setError('');
+      return;
+    }
+    if (!supabase) {
+      setSummary(null);
+      setLoading(false);
+      setError('Aggregate Management reporting requires a connected database.');
+      return;
+    }
+
+    let active = true;
+    setLoading(true);
+    setError('');
+    void supabase.rpc('management_feedback_summary').then(({ data, error: queryError }) => {
+      if (!active) return;
+      if (queryError) {
+        setSummary(null);
+        setError('Could not load aggregate Management reporting. Confirm the latest Supabase migration is applied.');
+      } else {
+        setSummary({ ...EMPTY_MANAGEMENT_SUMMARY, ...(data as Partial<ManagementSummary> | null) });
+      }
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [enabled]);
+
+  return { summary, loading, error };
+}
+
 export function feedbackState(s: { created_at: string; status: string }, replies: FReply[]) {
   const first = replies.filter((r) => r.feedback_id === (s as FItem).id).map((r) => +new Date(r.created_at)).sort((a, b) => a - b)[0];
   const ageDays = (Date.now() - +new Date(s.created_at)) / 864e5;

@@ -17,7 +17,7 @@ const LOCAL_DEMO_ENABLED = import.meta.env.DEV;
 const PRIVACY_SECTIONS = [
   { t: 'What we collect', d: 'Real accounts use your name and work email. Local demo accounts use fictional identities and fixed test credentials only.' },
   { t: 'How it is protected', d: 'Real accounts use Supabase authentication, which stores passwords as one-way hashes. Local demo accounts are fictional test credentials only and must never be used for real people.' },
-  { t: 'Who can see your data', d: 'Anonymous suggestions are not linked to your identity. Confidential grievances and employee files are linked to your account: you can see your own, your assigned HR coordinator can work on your grievance, and HR managers can oversee all cases.' },
+  { t: 'Who can see your data', d: 'Suggestions are stored without an account ID, but details in the message may identify you. Grievances and employee files are linked to your account: you can see your own file and cases, assigned HR Coordinators can work on their cases, and HR Managers oversee all cases and maintain employee files.' },
   { t: 'Your rights', d: 'You can update your profile at any time, and you may ask for your account to be removed. Forgot your password? Use "Forgot password?" on the login screen — a reset link goes only to your own email.' },
   { t: 'No selling, ever', d: 'Your information is never sold, rented or shared with advertisers. It stays inside DINIG, used only to run the office you signed up for.' },
 ];

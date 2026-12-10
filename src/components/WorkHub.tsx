@@ -35,14 +35,14 @@ const ModeNote = ({ mode, error }: { mode: 'cloud' | 'device'; error: string }) 
 
 /* ───────────────────────── Employee records ───────────────────────── */
 
-function Records({ api, hr, userId }: { api: TableApi<EmployeeRecord>; hr: boolean; userId: string | null }) {
+function Records({ api, hr, canEdit, userId }: { api: TableApi<EmployeeRecord>; hr: boolean; canEdit: boolean; userId: string | null }) {
   const [f, setF] = useState({ employeeId: '', name: '', team: '', position: 'HR Coordinator', assignment: '' });
   const [busy, setBusy] = useState(false);
   const [employees, setEmployees] = useState<{ id: string; display_name: string }[]>([]);
   const rows = hr ? api.rows : userId ? api.rows.filter((r) => r.employee_id === userId) : [];
 
   useEffect(() => {
-    if (!hr || !supabase) return;
+    if (!canEdit || !supabase) return;
     let active = true;
     void supabase.from('profiles').select('id, display_name, app_role').eq('app_role', 'Employee').order('display_name')
       .then(({ data, error }) => {
@@ -54,7 +54,7 @@ function Records({ api, hr, userId }: { api: TableApi<EmployeeRecord>; hr: boole
         setEmployees((data ?? []).map((p) => ({ id: p.id, display_name: p.display_name })));
       });
     return () => { active = false; };
-  }, [hr]);
+  }, [canEdit]);
 
   const create = async () => {
     if (!f.name.trim() || busy) return;
@@ -71,13 +71,13 @@ function Records({ api, hr, userId }: { api: TableApi<EmployeeRecord>; hr: boole
     setBusy(false);
   };
   const toggleDoc = (r: EmployeeRecord, i: number) => {
-    if (!hr) return;
+    if (!canEdit) return;
     void api.update(r.id, { docs: r.docs.map((d, j) => (j === i ? { ...d, done: !d.done } : d)) });
   };
 
   return (
     <div className="grid gap-4 lg:grid-cols-12">
-      {hr && (
+      {canEdit && (
         <Panel className="lg:col-span-4" title="Add an employee record" hint="One place for profile, assignment and documents">
           <div className="space-y-2.5">
             {employees.length > 0 && <div><label className={LABEL} htmlFor="wh-employee">Link to employee account</label><select id="wh-employee" className={INPUT} value={f.employeeId} onChange={(e) => { const employee = employees.find((p) => p.id === e.target.value); setF({ ...f, employeeId: e.target.value, name: employee?.display_name ?? f.name }); }}><option value="">Unlinked record</option>{employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.display_name}</option>)}</select></div>}
@@ -111,7 +111,7 @@ function Records({ api, hr, userId }: { api: TableApi<EmployeeRecord>; hr: boole
                     <div className="truncate text-sm font-semibold text-neutral-900">{r.name}</div>
                     <div className="truncate text-[11px] text-neutral-500">{r.position}{r.team ? ` · ${r.team}` : ''} · Assigned to <b className="font-semibold text-neutral-700">{r.assignment || 'unassigned'}</b></div>
                   </div>
-                  {hr ? (
+                  {canEdit ? (
                     <select aria-label={`Status of ${r.name}`} className="rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[11px] font-semibold" value={r.status} onChange={(e) => void api.update(r.id, { status: e.target.value as EmployeeRecord['status'] })}>
                       {EMP_STATUS.map((s) => <option key={s}>{s}</option>)}
                     </select>
@@ -121,7 +121,7 @@ function Records({ api, hr, userId }: { api: TableApi<EmployeeRecord>; hr: boole
                   <Meter label="Documents complete" value={docPct(r)} color={docPct(r) === 100 ? EMERALD : AMBER} />
                   <div className="flex flex-wrap gap-1.5">
                     {r.docs.map((d, i) => (
-                      <button key={d.name} type="button" disabled={!hr} onClick={() => toggleDoc(r, i)} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${d.done ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-amber-50 text-amber-800 ring-amber-200'} ${hr ? 'cursor-pointer hover:brightness-95' : 'cursor-default'}`} aria-pressed={d.done}>
+                      <button key={d.name} type="button" disabled={!canEdit} onClick={() => toggleDoc(r, i)} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${d.done ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-amber-50 text-amber-800 ring-amber-200'} ${canEdit ? 'cursor-pointer hover:brightness-95' : 'cursor-default'}`} aria-pressed={d.done}>
                         {d.done ? <CheckCircle2 size={11} /> : <Circle size={11} />}{d.name}
                       </button>
                     ))}
@@ -139,7 +139,7 @@ function Records({ api, hr, userId }: { api: TableApi<EmployeeRecord>; hr: boole
 
 /* ───────────────────────── Reassignment tracker + digital handover ───────────────────────── */
 
-function Reassignments({ re, rec, hr, me }: { re: TableApi<Reassignment>; rec: TableApi<EmployeeRecord>; hr: boolean; me: string }) {
+function Reassignments({ re, rec, hr, canEdit, me }: { re: TableApi<Reassignment>; rec: TableApi<EmployeeRecord>; hr: boolean; canEdit: boolean; me: string }) {
   const [f, setF] = useState({ employee: '', to: '', reason: '', date: '' });
   const [busy, setBusy] = useState(false);
   const rows = hr ? re.rows : re.rows.filter((r) => r.employee_name === me);
@@ -176,7 +176,7 @@ function Reassignments({ re, rec, hr, me }: { re: TableApi<Reassignment>; rec: T
 
   return (
     <div className="grid gap-4 lg:grid-cols-12">
-      {hr && (
+      {canEdit && (
         <Panel className="lg:col-span-4" title="Step 1 · Reassignment request" hint="Record the move before it happens">
           <div className="space-y-2.5">
             <div>
@@ -232,7 +232,7 @@ function Reassignments({ re, rec, hr, me }: { re: TableApi<Reassignment>; rec: T
                     <ul className="mt-1.5 space-y-1">
                       {r.checklist.map((c, i) => (
                         <li key={c.label}>
-                          <label className="flex cursor-pointer items-start gap-2 text-xs text-neutral-700"><input type="checkbox" className="mt-0.5 accent-[#B8003F]" checked={c.done} disabled={!hr} onChange={() => toggleItem(r, i)} />{c.label}</label>
+                          <label className="flex cursor-pointer items-start gap-2 text-xs text-neutral-700">                          <input type="checkbox" className="mt-0.5 accent-[#B8003F]" checked={c.done} disabled={!canEdit} onChange={() => toggleItem(r, i)} />{c.label}</label>
                         </li>
                       ))}
                     </ul>
@@ -242,7 +242,7 @@ function Reassignments({ re, rec, hr, me }: { re: TableApi<Reassignment>; rec: T
                 {cur === 'Update record' && <p className="mt-3 rounded-lg bg-neutral-50 p-2.5 text-xs text-neutral-700">{r.notified_at ? `Notifications sent ${fmtDate(r.notified_at)}. ` : ''}Completing will set the new assignment. The previous assignment (<b>{r.from_assignment || 'none'}</b>) stays on this reassignment record for reference.</p>}
                 {r.status === 'Completed' && <p className="mt-3 text-xs text-emerald-700">Done. Record updated; the previous assignment is kept here for authorized staff.</p>}
 
-                {hr && cur && (
+                {canEdit && cur && (
                   <div className="mt-3 flex justify-end">
                     <button className={PRIMARY} disabled={cur === 'Handover' && left > 0} onClick={() => void advance(r)}>
                       {cur === 'Request' && 'Verify information'}
@@ -381,7 +381,7 @@ export default function WorkHub({ role, myName, userId }: { role: Role; myName: 
   const tk = useTable<WorkTask>('workhub_tasks', SEED_TASKS, role);
   const sop = useTable<Sop>('workhub_sops', SEED_SOPS, role);
 
-  const canManageRecords = role === 'Coordinator' || role === 'Manager';
+  const canManageRecords = role === 'Manager';
   const myRecs = useMemo(
     () => canManageRecords ? rec.rows : userId ? rec.rows.filter((r) => r.employee_id === userId) : [],
     [canManageRecords, rec.rows, userId],
@@ -438,8 +438,8 @@ export default function WorkHub({ role, myName, userId }: { role: Role; myName: 
             </ul>
           </Panel>
         )}
-        {sub === 'Records' && <Records api={rec} hr={canManageRecords} userId={userId} />}
-        {sub === 'Reassignments' && <Reassignments re={re} rec={rec} hr={hr} me={myName} />}
+        {sub === 'Records' && <Records api={rec} hr={hr} canEdit={canManageRecords} userId={userId} />}
+        {sub === 'Reassignments' && <Reassignments re={re} rec={rec} hr={hr} canEdit={canManageRecords} me={myName} />}
         {sub === 'Tasks' && <Tasks api={tk} hr={hr} me={myName} />}
         {sub === 'SOPs' && <Sops api={sop} hr={hr} />}
         <p className="text-[11px] leading-snug text-neutral-400">Technology alone will not fix this. Keep one standard reassignment procedure, one person who updates records, a mandatory handover checklist, and a regular record review.</p>

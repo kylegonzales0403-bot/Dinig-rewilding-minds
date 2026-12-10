@@ -20,8 +20,8 @@ const FEATS: [string, string][] = [
   ['Engagement insights', 'Pulse surveys, response times and engagement trends that show whether HR is making a difference.'],
 ];
 const STEPS: [string, string][] = [
-  ['Employees', 'Use your private employee dashboard, review your employee file, submit a confidential grievance or an anonymous suggestion, and get updates from HR.'],
-  ['HR', 'HR Coordinators work assigned grievances and employee records. HR Managers oversee and assign cases, manage the full workflow and review reports.'],
+  ['Employees', 'Use your private employee dashboard, review your own employee file, submit a confidential grievance or an anonymous suggestion, and get updates from HR.'],
+  ['HR', 'HR Coordinators work assigned grievances and can review employee records. HR Managers oversee all cases, assign grievances, maintain employee records and review reports.'],
   ['Everyone', 'Follow the DINIG cycle from TINIG (voice) to UNLAD (improve) and watch the metrics move.'],
 ];
 
@@ -73,17 +73,17 @@ const PAGES: Record<string, Page> = {
   contact: { title: 'Contact Us', items: [
     ['Phone', '1300 788 912 (Rewilding Minds)'],
     ['Website', 'rewildingminds.com.au/contact-us'],
-    ['HR / system support', 'Send a message through the anonymous suggestion box, or start a direct message with your HR coordinator.'],
+    ['HR / system support', 'Submit a confidential grievance for a private case conversation, or use the anonymous suggestion box for general feedback.'],
   ] },
   privacy: { title: 'Privacy Policy', items: [
     ['What we collect', 'Your name, work email, password (stored hashed) and the messages or kudos you choose to share.'],
-    ['Anonymous suggestions', 'Stored with no name or account link.'],
+    ['Suggestions', 'Stored without a name or account link. Message content may still identify the person who submitted it; avoid including identifying details.'],
     ['Never sold', 'Your information is never sold or shared with advertisers.'],
   ] },
   faq: { title: 'FAQs', faq: true, items: [
     ['How do I sign up?', 'Choose “Get started free” on the landing page and enter your name, work email and password.'],
     ['How do I reset my password?', 'On the login screen choose “Forgot password?”, enter your email and follow the link we send.'],
-    ['Is my suggestion really anonymous?', 'Yes. The suggestion table has no user column, so nothing links a message to an account.'],
+    ['Is my suggestion really anonymous?', 'The suggestion row is stored without an account ID, but message content may identify you. Avoid names and identifying details. Use a confidential grievance if you need a private response.'],
     ['How do kape beans work?', 'Beans are points you give coworkers as thanks. Open People, choose a teammate, and select Send kudos.'],
   ] },
 };

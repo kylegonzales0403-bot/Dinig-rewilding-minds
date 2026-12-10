@@ -35,10 +35,17 @@ type KSub = 'Concern routing' | 'Conflict center' | 'Repository';
 const KSUBS: KSub[] = ['Concern routing', 'Conflict center', 'Repository'];
 
 /** Anonymous feedback, read-only here (the suggestion box itself is unchanged). */
-function useFeedbackLite(): FeedbackLite[] {
+function useFeedbackLite(enabled: boolean): FeedbackLite[] {
   const [items, setItems] = useState<FeedbackLite[]>(() => (supabase ? [] : SEED_FEEDBACK));
   useEffect(() => {
-    if (!supabase) return;
+    if (!enabled) {
+      setItems([]);
+      return;
+    }
+    if (!supabase) {
+      setItems(SEED_FEEDBACK);
+      return;
+    }
     const db = supabase;
     const load = async () => {
       const { data } = await db.from('anonymous_feedback').select('id, content, category, created_at, status').order('created_at', { ascending: false }).limit(50);
@@ -49,12 +56,12 @@ function useFeedbackLite(): FeedbackLite[] {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'anonymous_feedback' }, () => { void load(); })
       .subscribe();
     return () => { void db.removeChannel(ch); };
-  }, []);
+  }, [enabled]);
   return items;
 }
 
 function ConcernRouting({ hr, routes, know }: { hr: boolean; routes: TableApi<Routing>; know: TableApi<KnowledgeEntry> }) {
-  const feedback = useFeedbackLite();
+  const feedback = useFeedbackLite(hr);
   const [openId, setOpenId] = useState('');
   const [resolution, setResolution] = useState('');
   const [busy, setBusy] = useState(false);

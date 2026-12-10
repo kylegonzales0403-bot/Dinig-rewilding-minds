@@ -19,6 +19,17 @@ type Grievance = {
   updated_at: string;
 };
 type CaseMessage = { id: string; grievance_id: string; author_id: string; content: string; created_at: string };
+type GrievanceEvent = {
+  id: string;
+  grievance_id: string;
+  actor_id: string | null;
+  event_type: 'status' | 'assignment';
+  old_status: GrievanceStatus | null;
+  new_status: GrievanceStatus | null;
+  old_assigned_to: string | null;
+  new_assigned_to: string | null;
+  created_at: string;
+};
 type Notification = { id: string; grievance_id: string; kind: string; message: string; read_at: string | null; created_at: string };
 type Profile = { id: string; display_name: string; app_role: string };
 
@@ -154,16 +165,21 @@ export default function Grievances({ role, userId }: { role: Role; userId: strin
   const profileMap = useMemo(() => new Map(data.profiles.map((profile) => [profile.id, profile])), [data.profiles]);
   const coordinators = data.profiles.filter((profile) => profile.app_role === 'Coordinator');
   const [messages, setMessages] = useState<CaseMessage[]>([]);
+  const [events, setEvents] = useState<GrievanceEvent[]>([]);
   const setDataError = data.setError;
 
   useEffect(() => {
-    if (!supabase || !selected) { setMessages([]); return; }
+    if (!supabase || !selected) { setMessages([]); setEvents([]); return; }
     let active = true;
-    void supabase.from('employee_grievance_messages').select('*').eq('grievance_id', selected.id).order('created_at')
-      .then(({ data: rows, error: queryError }) => {
+    void Promise.all([
+      supabase.from('employee_grievance_messages').select('*').eq('grievance_id', selected.id).order('created_at'),
+      supabase.from('employee_grievance_events').select('*').eq('grievance_id', selected.id).order('created_at', { ascending: false }),
+    ]).then(([{ data: messageRows, error: messageError }, { data: eventRows, error: eventError }]) => {
         if (!active) return;
-        if (queryError) { setDataError('Could not load the grievance conversation.'); setMessages([]); return; }
-        setMessages((rows ?? []) as CaseMessage[]);
+        if (messageError) { setDataError('Could not load the grievance conversation.'); setMessages([]); }
+        else setMessages((messageRows ?? []) as CaseMessage[]);
+        if (eventError) { setDataError('Could not load grievance history.'); setEvents([]); }
+        else setEvents((eventRows ?? []) as GrievanceEvent[]);
       });
     return () => { active = false; };
   }, [selected, setDataError]);
@@ -272,6 +288,20 @@ export default function Grievances({ role, userId }: { role: Role; userId: strin
                   {isManager && <div><label className={LABEL} htmlFor="grievance-assignee">Assigned HR Coordinator</label><select id="grievance-assignee" className={`${INPUT} min-w-56`} value={selected.assigned_to ?? ''} onChange={(event) => void updateCase({ assigned_to: event.target.value || null })}><option value="">Unassigned</option>{coordinators.map((profile) => <option key={profile.id} value={profile.id}>{profile.display_name}</option>)}</select></div>}
                 </div>
               )}
+              <section aria-label="Grievance history" className="rounded-xl border border-neutral-200 p-3">
+                <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-neutral-900"><FileText size={15} />Case history</h3>
+                {events.length ? (
+                  <ol className="space-y-2">
+                    {events.map((event) => {
+                      const actor = event.actor_id === userId ? 'You' : profileMap.get(event.actor_id ?? '')?.display_name ?? 'HR';
+                      const description = event.event_type === 'status'
+                        ? `Status changed from ${event.old_status ?? 'unknown'} to ${event.new_status ?? 'unknown'}.`
+                        : `Assignment changed from ${event.old_assigned_to ? profileMap.get(event.old_assigned_to)?.display_name ?? 'HR Coordinator' : 'unassigned'} to ${event.new_assigned_to ? profileMap.get(event.new_assigned_to)?.display_name ?? 'HR Coordinator' : 'unassigned'}.`;
+                      return <li key={event.id} className="flex flex-wrap items-baseline gap-x-2 text-xs text-neutral-700"><span className="font-semibold">{actor}</span><span>{description}</span><time className="text-neutral-400">{fmtDateTime(event.created_at)}</time></li>;
+                    })}
+                  </ol>
+                ) : <p className="text-xs text-neutral-500">No case changes recorded yet.</p>}
+              </section>
               <section aria-label="Private case conversation">
                 <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-neutral-900"><MessageSquare size={15} />Private case conversation</h3>
                 <ul className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-neutral-100 bg-white p-3">

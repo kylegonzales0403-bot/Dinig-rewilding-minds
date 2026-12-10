@@ -66,54 +66,41 @@ function useFeedback(limit: number, channel: string) {
 /* ───────────────────────── Employee side: send a suggestion ───────────────────────── */
 
 export function AnonymousFeedbackBox() {
-  const { items, setItems, replies } = useFeedback(20, 'dinig-anon-feedback');
   const [text, setText] = useState('');
   const [category, setCategory] = useState('Suggestion');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [sent, setSent] = useState(false);
 
   const send = async () => {
     const t = text.trim();
     if (!t || busy) return;
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setSent(false);
     if (!supabase) {
-      setItems((prev) => [{ id: `local-${Date.now()}`, content: t, category, created_at: new Date().toISOString(), status: 'Pending' }, ...prev].slice(0, 20));
-      setText(''); setBusy(false);
+      setText(''); setBusy(false); setSent(true);
       return;
     }
     const { error } = await supabase.from('anonymous_feedback').insert({ content: t.slice(0, 500), category });
     setBusy(false);
     if (error) { setErr('Could not send. Try again.'); return; }
-    setText('');
+    setText(''); setSent(true);
   };
 
   return (
     <Frame>
       <Row cols="lg:grid-cols-5">
-        <Panel className="lg:col-span-2" title="Anonymous suggestion box" hint="Share something with HR — no one will know it was you">
-          <Banner>Your information is protected and kept confidential. Suggestions are fully anonymous — the database records no name, account or identity.</Banner>
+        <Panel className="lg:col-span-3" title="Anonymous suggestion box" hint="Share an idea or general concern with HR">
+          <Banner>No name or account ID is stored with a suggestion. Avoid including names or details that could identify you. For sensitive or urgent issues, use confidential grievances or an appropriate support channel.</Banner>
           <div className="mt-3"><Seg label="Type" value={category} onChange={setCategory} options={CATS.map((v) => ({ v, l: v }))} /></div>
           <textarea className={`${input} mt-3 h-28 resize-y`} value={text} onChange={(e) => setText(e.target.value)} maxLength={500} placeholder="Write your suggestion here…" aria-label="Anonymous suggestion" />
           <div className="mt-1 flex items-center justify-between gap-2">
-            {err ? <p role="alert" className="text-xs font-semibold text-rose-600">{err}</p> : <span />}
+            {err ? <p role="alert" className="text-xs font-semibold text-rose-600">{err}</p> : sent ? <p role="status" className="text-xs font-semibold text-emerald-700">Suggestion submitted. The inbox is not visible from this account.</p> : <span />}
             <span className="text-[10px] tabular-nums text-neutral-400">{text.length}/500</span>
           </div>
           <button className={`${primary} mt-1 w-full`} disabled={!text.trim() || busy} onClick={send}>{busy ? 'Sending…' : 'Send anonymously'}</button>
         </Panel>
-        <Panel className="lg:col-span-3" title="Recent suggestions" hint="Shared with everyone · HR answers appear underneath">
-          {items.length === 0 ? <Empty>No suggestions yet. Be the first to speak up.</Empty> : (
-            <ul className="max-h-[26rem] space-y-2.5 overflow-y-auto pr-1">
-              {items.map((s) => (
-                <li key={s.id} className="rounded-xl border border-neutral-200 bg-white p-3">
-                  <div className="flex flex-wrap items-center gap-1.5"><CatChip c={s.category} /><StatusChip s={s.status} /><span className="text-[11px] text-neutral-400">· anonymous</span></div>
-                  <p className="mt-1.5 break-words text-sm text-neutral-800">{s.content}</p>
-                  {replies.filter((r) => r.feedback_id === s.id).map((r) => (
-                    <div key={r.id} className="mt-2 rounded-lg border-l-2 border-emerald-500 bg-emerald-50/60 p-2 text-xs"><div className="font-semibold text-emerald-800">HR response</div><div className="mt-0.5 break-words text-neutral-600">{r.content}</div></div>
-                  ))}
-                </li>
-              ))}
-            </ul>
-          )}
+        <Panel className="lg:col-span-2" title="Need a private response?" hint="Use the grievance channel for follow-up">
+          <p className="text-sm leading-relaxed text-neutral-700">Anonymous suggestions cannot be linked back to an account for a private reply. If you need HR to respond to you directly, submit a confidential grievance; it is linked to your account and its updates are visible to you and authorized HR staff.</p>
         </Panel>
       </Row>
     </Frame>

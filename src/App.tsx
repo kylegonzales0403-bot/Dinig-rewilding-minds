@@ -255,7 +255,7 @@ export default function App() {
                 ) : (
                   <>
                     <RoleDashboard name={signedIn} role={role} onGo={goTo} />
-                    {role !== 'Management' && <HomeDashboard name={signedIn} roleLabel={ROLE_LABEL[role]} role={role} kudos={kudos} beans={beans} ideas={ideas} scrolls={scrolls} events={events} peers={peers} onGo={goTo} />}
+                    {role !== 'Management' && <HomeDashboard name={signedIn} roleLabel={ROLE_LABEL[role]} />}
                   </>
                 )}
               </>

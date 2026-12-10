@@ -277,12 +277,20 @@ REVOKE INSERT, DELETE ON public.employee_notifications FROM authenticated;
 
 -- Anonymous suggestions remain shared and anonymous, but only HR staff can
 -- reply or change their status.
-DROP POLICY IF EXISTS "Authenticated members can update status" ON public.anonymous_feedback;
-CREATE POLICY "Authenticated members can update status" ON public.anonymous_feedback
-  FOR UPDATE TO authenticated USING (public.is_hr()) WITH CHECK (public.is_hr());
-DROP POLICY IF EXISTS "Authenticated members can post replies" ON public.anonymous_feedback_replies;
-CREATE POLICY "Authenticated members can post replies" ON public.anonymous_feedback_replies
-  FOR INSERT TO authenticated WITH CHECK (public.is_hr());
+DO $$
+BEGIN
+  IF to_regclass('public.anonymous_feedback') IS NOT NULL THEN
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated members can update status" ON public.anonymous_feedback';
+    EXECUTE 'CREATE POLICY "Authenticated members can update status" ON public.anonymous_feedback
+      FOR UPDATE TO authenticated USING (public.is_hr()) WITH CHECK (public.is_hr())';
+  END IF;
+  IF to_regclass('public.anonymous_feedback_replies') IS NOT NULL THEN
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated members can post replies" ON public.anonymous_feedback_replies';
+    EXECUTE 'CREATE POLICY "Authenticated members can post replies" ON public.anonymous_feedback_replies
+      FOR INSERT TO authenticated WITH CHECK (public.is_hr())';
+  END IF;
+END;
+$$;
 
 DO $$
 BEGIN

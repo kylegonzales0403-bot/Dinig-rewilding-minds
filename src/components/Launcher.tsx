@@ -124,10 +124,23 @@ function HrLauncher({ name, roleLabel, role, tiles, onOpen }: { name: string; ro
   const hello = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 
   return (
-    <section aria-label="HR home" className="space-y-5">
+    <section aria-label={role === 'Manager' ? 'HR Manager home' : 'HR Coordinator home'} className="space-y-5">
       <div className="px-1 pt-2">
         <h1 className="page-title text-3xl font-semibold tracking-tight sm:text-4xl">{hello}, {name.split(' ')[0] || name}</h1>
-        <p className="mt-1 text-sm text-neutral-600">{roleLabel}. Here is what needs you today.</p>
+        <p className="mt-1 text-sm text-neutral-600">{role === 'Manager'
+          ? `${roleLabel}. Review team-wide HR operations and oversight.`
+          : `${roleLabel}. Focus on your assigned cases and daily employee support.`}</p>
+      </div>
+      <div className="glass-tile flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-neutral-900">{role === 'Manager' ? 'Manager oversight' : 'Coordinator work queue'}</h2>
+          <p className="mt-1 text-sm text-neutral-600">{role === 'Manager'
+            ? 'Assign grievances, review outcomes, and access operational reports.'
+            : 'Continue with grievances assigned to you and your day-to-day HR work.'}</p>
+        </div>
+        <button type="button" onClick={() => onOpen(role === 'Manager' ? 'Reports' : 'Grievances')} className="w-fit rounded-full bg-[#B8003F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#8F0030]">
+          {role === 'Manager' ? 'Open reports' : 'Open assigned grievances'}
+        </button>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {metrics.map((metric) => (

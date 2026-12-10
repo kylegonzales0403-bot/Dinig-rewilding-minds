@@ -159,12 +159,13 @@ function ConcernRouting({ hr, routes, know }: { hr: boolean; routes: TableApi<Ro
   );
 }
 
-function ConflictCenter({ hr, me, api }: { hr: boolean; me: string; api: TableApi<ConflictCase> }) {
+function ConflictCenter({ role, me, api }: { role: Role; me: string; api: TableApi<ConflictCase> }) {
+  const isManager = role === 'Manager';
   const [f, setF] = useState({ kind: CONFLICT_KINDS[0], details: '', mediation: true });
   const [sent, setSent] = useState('');
   const [sched, setSched] = useState<Record<string, string>>({});
   const [reso, setReso] = useState<Record<string, string>>({});
-  const rows = hr ? api.rows : api.rows.filter((c) => c.reporter_name === me);
+  const rows = isManager ? api.rows : api.rows.filter((c) => c.reporter_name === me);
 
   const submit = async () => {
     if (!f.details.trim()) return;
@@ -185,8 +186,8 @@ function ConflictCenter({ hr, me, api }: { hr: boolean; me: string; api: TableAp
 
   return (
     <div className="grid gap-4 lg:grid-cols-12">
-      <Panel className="lg:col-span-5" title="Request HR help with a conflict" hint="Confidential. Only you and authorized HR can see it">
-        <div className="flex items-start gap-2 rounded-xl bg-emerald-50 p-3 ring-1 ring-emerald-200"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-emerald-600" /><p className="text-xs leading-snug text-emerald-800">Cases have restricted access. Teammates and other coordinators never see them.</p></div>
+      <Panel className="lg:col-span-5" title="Request HR help with a conflict" hint="Confidential. Only you and HR Managers can see it">
+        <div className="flex items-start gap-2 rounded-xl bg-emerald-50 p-3 ring-1 ring-emerald-200"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-emerald-600" /><p className="text-xs leading-snug text-emerald-800">Only you and HR Managers can see this confidential request. Other employees and coordinators cannot view it.</p></div>
         <div className="mt-3 space-y-2.5">
           <div><label className={LABEL} htmlFor="cc-kind">Type of concern</label><select id="cc-kind" className={INPUT} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{CONFLICT_KINDS.map((k) => <option key={k}>{k}</option>)}</select></div>
           <div><label className={LABEL} htmlFor="cc-det">What happened?</label><textarea id="cc-det" className={`${INPUT} h-28 resize-y`} maxLength={800} value={f.details} onChange={(e) => setF({ ...f, details: e.target.value })} placeholder="Describe the situation in your own words." /></div>
@@ -195,21 +196,21 @@ function ConflictCenter({ hr, me, api }: { hr: boolean; me: string; api: TableAp
           {sent && <Callout tone="emerald" title={`Request received. Your tracking reference is ${sent}.`}>Keep it to follow progress below.</Callout>}
         </div>
       </Panel>
-      <Panel className="lg:col-span-7" title={hr ? 'Case management' : 'My requests'} hint={hr ? 'Schedule mediation, record the agreed resolution' : 'Track progress with your reference number'}>
-        {rows.length === 0 && <Empty>{hr ? 'No cases filed.' : 'You have no open requests.'}</Empty>}
+      <Panel className="lg:col-span-7" title={isManager ? 'Case management' : 'My requests'} hint={isManager ? 'Review all cases, schedule mediation, and record resolutions' : 'Only your own requests are shown here'}>
+        {rows.length === 0 && <Empty>{isManager ? 'No cases filed.' : 'You have no requests.'}</Empty>}
         <ul className="space-y-3">
           {rows.map((c) => (
             <li key={c.id} className="rounded-xl border border-neutral-200 bg-white p-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Pill color={CRIMSON}>{c.ref}</Pill><Pill color="#737373">{c.kind}</Pill>
                 <Pill color={c.status === 'Resolved' ? EMERALD : c.status === 'Mediation scheduled' ? SKY : AMBER}>{c.status}</Pill>
-                <span className="text-[11px] text-neutral-400">{fmtDate(c.created_at)}{hr ? ` · ${c.reporter_name}` : ''}</span>
+                <span className="text-[11px] text-neutral-400">{fmtDate(c.created_at)}{isManager ? ` · ${c.reporter_name}` : ''}</span>
               </div>
               <p className="mt-1.5 break-words text-sm text-neutral-800">{c.details}</p>
               {c.wants_mediation && c.status === 'Received' && <p className="mt-1 text-[11px] text-neutral-500">Mediation requested.</p>}
               {c.session_at && <p className="mt-1 flex items-center gap-1 text-xs text-sky-700"><CalendarClock size={12} />Mediation session: {fmtDateTime(c.session_at)}</p>}
               {c.resolution && <div className="mt-2 rounded-lg border-l-2 border-emerald-500 bg-emerald-50/60 p-2 text-xs"><b className="text-emerald-800">Agreed resolution</b><p className="mt-0.5 text-neutral-600">{c.resolution}</p></div>}
-              {hr && c.status !== 'Resolved' && (
+              {isManager && c.status !== 'Resolved' && (
                 <div className="mt-3 grid gap-2 border-t border-neutral-100 pt-3 md:grid-cols-2">
                   <div className="flex gap-2"><input type="datetime-local" aria-label="Mediation session" className={INPUT} value={sched[c.id] || ''} onChange={(e) => setSched({ ...sched, [c.id]: e.target.value })} /><button className={GHOST} disabled={!sched[c.id]} onClick={() => schedule(c)}>Schedule</button></div>
                   <div className="flex gap-2"><input className={INPUT} aria-label="Agreed resolution" placeholder="Agreed resolution…" value={reso[c.id] || ''} onChange={(e) => setReso({ ...reso, [c.id]: e.target.value })} /><button className={PRIMARY} disabled={!(reso[c.id] || '').trim()} onClick={() => resolve(c)}>Resolve</button></div>
@@ -290,7 +291,7 @@ export function KnowledgeHub({ role, myName }: { role: Role; myName: string }) {
       <Frame>
         <ModeNote mode={modeOf(routes, cases, know)} error={routes.error || cases.error || know.error} />
         {sub === 'Concern routing' && <ConcernRouting hr={hr} routes={routes} know={know} />}
-        {sub === 'Conflict center' && <ConflictCenter hr={hr} me={myName} api={cases} />}
+        {sub === 'Conflict center' && <ConflictCenter role={role} me={myName} api={cases} />}
         {sub === 'Repository' && <Repository hr={hr} api={know} />}
       </Frame>
     </div>

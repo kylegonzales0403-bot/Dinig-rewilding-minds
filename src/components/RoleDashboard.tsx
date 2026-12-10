@@ -29,8 +29,8 @@ function HrRoleDashboard({ name, role, onGo }: { name: string; role: 'Coordinato
       <PageHead
         title={role === 'Manager' ? 'HR Manager & Supervisor' : 'HR Coordinator workspace'}
         sub={role === 'Manager'
-          ? 'Full HR operations with team-wide workload and outcome visibility.'
-          : `Hello ${name.split(' ')[0]}. Here are the HR actions that need you today.`}
+          ? 'Oversee HR operations, assignments, and team-wide outcomes.'
+          : `Hello ${name.split(' ')[0]}. Focus on your assigned employee cases and day-to-day HR workflows.`}
       />
       {!e.live && <p className="rounded-lg bg-white/70 px-3 py-1.5 text-xs text-neutral-700">Sample data. Connect Supabase to see live numbers.</p>}
       <div className="grid gap-3 lg:grid-cols-4">
@@ -44,14 +44,16 @@ function HrRoleDashboard({ name, role, onGo }: { name: string; role: 'Coordinato
         <Kpi l={role === 'Manager' ? 'Open HR cases' : 'Pending concerns'} v={String(pending.length)} s={`${noReply.length} with no reply yet`} c="#F59E0B" />
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <Panel title="My action list" hint="Do these first">
+        <Panel title={role === 'Manager' ? 'HR oversight' : 'My action list'} hint={role === 'Manager' ? 'Review team-wide priorities' : 'Start with your assigned work'}>
           <ul className="space-y-1.5 text-sm">
             <li className="flex items-center gap-2"><Inbox size={14} className="text-[#B8003F]" /><span className="flex-1"><b>{noReply.length}</b> suggestion{noReply.length === 1 ? '' : 's'} waiting for a reply</span><button className={GHOST} onClick={() => onGo({ tab: 'Suggestion Inbox' })}>Open</button></li>
             <li className="flex items-center gap-2"><CalendarClock size={14} className="text-[#B8003F]" /><span className="flex-1"><b>{e.inv.filter((i) => i.status === 'Pending').length}</b> Lakad-Usap invite(s) pending</span><button className={GHOST} onClick={() => onGo({ tab: 'Connect' })}>Schedule</button></li>
             <li className="flex items-center gap-2"><AlertTriangle size={14} className="text-amber-600" /><span className="flex-1"><b>{e.missed.length}</b> teammate(s) with unmet weekly goals</span><button className={GHOST} onClick={() => onGo({ tab: 'Connect' })}>Review</button></li>
             <li className="flex items-center gap-2"><ShieldAlert size={14} className="text-rose-600" /><span className="flex-1"><b>{esc.length}</b> concern(s) will go or went to Management</span></li>
           </ul>
-          <button className={`${PRIMARY} mt-3`} onClick={() => onGo({ tab: 'Reports' })}>Generate report <ArrowRight size={12} /></button>
+          {role === 'Manager'
+            ? <button className={`${PRIMARY} mt-3`} onClick={() => onGo({ tab: 'Reports' })}>Generate report <ArrowRight size={12} /></button>
+            : <button className={`${PRIMARY} mt-3`} onClick={() => onGo({ tab: 'Grievances' })}>Open assigned grievances <ArrowRight size={12} /></button>}
         </Panel>
         <Panel title="Response time tracker" hint={`Target: reply within ${RESPONSE_TARGET_H} hours`}>
           <ul className="space-y-1.5">{states.filter((x) => x.s.status !== 'Resolved').slice(0, 5).map(({ s, f }) => (

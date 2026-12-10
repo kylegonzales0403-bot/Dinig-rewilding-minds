@@ -368,6 +368,94 @@ body {
   -webkit-backdrop-filter: blur(24px) saturate(1.45);
   backdrop-filter: blur(24px) saturate(1.45);
 }
+.auth-shell {
+  background:
+    radial-gradient(50% 42% at 0% 5%, rgba(184,0,63,.12), transparent 78%),
+    radial-gradient(45% 45% at 100% 95%, rgba(242,169,59,.13), transparent 78%),
+    linear-gradient(135deg, #f8f3f5 0%, #f0edf1 55%, #f9f4ef 100%);
+}
+.auth-header { min-height: 72px; }
+.auth-card { border-radius: 30px; }
+.auth-panel { background: rgba(255,255,255,.48); }
+.auth-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid rgba(122,10,46,.12);
+  border-radius: 999px;
+  color: #6f1333;
+  background: rgba(184,0,63,.06);
+  font-size: 11px;
+  font-weight: 750;
+}
+.auth-title { margin: 0; color: #32131f; font-size: clamp(30px, 3.2vw, 40px); font-weight: 800; letter-spacing: -.045em; line-height: 1.12; }
+.auth-field-label { display: block; margin-bottom: 7px; color: #57434a; font-size: 12px; font-weight: 700; }
+.auth-password-toggle { color: #705e64; }
+.auth-password-toggle:hover { color: #7a0a2e; }
+.auth-password-toggle:focus-visible,
+.auth-submit:focus-visible { outline: 3px solid #9b1745; outline-offset: 3px; }
+.auth-submit {
+  border: 1px solid rgba(94,0,32,.16);
+  box-shadow: 0 12px 24px -14px rgba(94,0,32,.68);
+  transition: transform .18s ease, box-shadow .18s ease, filter .18s ease;
+}
+.auth-submit:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 16px 28px -14px rgba(94,0,32,.68); filter: brightness(1.04); }
+.auth-error { border: 1px solid #f3c7d2; border-radius: 10px; padding: 10px 12px; color: #861b3d; background: #fff3f5; font-size: 12px; font-weight: 650; }
+.auth-visual { isolation: isolate; background-color: #4a0019; }
+.auth-visual::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(43,0,14,.12) 5%, rgba(43,0,14,.04) 38%, rgba(43,0,14,.76) 100%);
+  content: '';
+}
+.auth-visual-tag {
+  position: absolute;
+  z-index: 1;
+  top: 28px;
+  left: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  border: 1px solid rgba(255,255,255,.35);
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(43,0,14,.42);
+  font-size: 11px;
+  font-weight: 700;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.auth-visual-content { position: absolute; z-index: 1; inset: auto 0 0; padding: 48px; color: #fff; }
+.auth-visual-mark {
+  position: absolute;
+  z-index: 1;
+  right: 28px;
+  bottom: 28px;
+  display: flex;
+  width: 42px;
+  height: 42px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255,255,255,.55);
+  border-radius: 50%;
+  color: #4a0019;
+  background: rgba(255,255,255,.92);
+}
+
+/* Keep shared analytics panel headers distinct without changing their content. */
+section.glass-tile > header {
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(74,0,25,.08);
+}
+@media (max-width: 640px) {
+  .auth-card { border-radius: 24px; }
+  .auth-panel { padding: 28px 20px; }
+  .auth-header { min-height: 64px; }
+  .auth-visual-content { padding: 28px; }
+}
 
 .people-count,
 .people-controls,
@@ -556,7 +644,7 @@ input.liquid-input:not([type='checkbox']):not([type='radio']):not([type='range']
 
 @media (prefers-reduced-transparency: reduce) {
   .glass-tile, .bento, .card-lift, .glass, .liquid-glass, .glass-header, .liquid-menu, .liquid-input, .sidebar-glass, .login-glass, .dock,
-  .people-count, .people-controls, .people-card, .people-empty, .launcher-welcome, .launcher-status {
+  .people-count, .people-controls, .people-card, .people-empty, .launcher-welcome, .launcher-status, .auth-visual-tag {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }

@@ -194,8 +194,8 @@ export default function Landing({ onEnter }: { onEnter: (name: string, role?: Ro
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-hidden bg-[#FFF9F5] text-[#2B2B33]">
-      <header className="rise-in relative z-10 flex items-center justify-between px-4 py-3 sm:px-8">
+    <div className="auth-shell relative flex min-h-screen flex-col overflow-hidden text-[#2B2B33]">
+      <header className="auth-header rise-in relative z-10 flex items-center justify-between px-4 py-3 sm:px-8">
         <div className="flex items-center gap-2">
           <Logo size={38} />
           <div className="leading-none">
@@ -215,8 +215,8 @@ export default function Landing({ onEnter }: { onEnter: (name: string, role?: Ro
       </header>
 
       <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-8 sm:px-8 lg:py-12">
-        <div className="login-glass grid w-full max-w-5xl overflow-hidden rounded-[2rem] border-[3px] border-[#163F3A] bg-white shadow-[0_24px_70px_-28px_rgba(22,63,58,0.55)] lg:min-h-[620px] lg:grid-cols-2">
-          <section className="flex items-center justify-center p-6 sm:p-10 lg:p-14">
+        <div className="auth-card login-glass grid w-full max-w-6xl overflow-hidden rounded-[2rem] lg:min-h-[620px] lg:grid-cols-[1.05fr_.95fr]">
+          <section className="auth-panel flex items-center justify-center p-6 sm:p-10 lg:p-14">
             <div className="w-full max-w-md">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#B8003F] text-sm font-black text-white shadow-sm">D</span>
@@ -225,8 +225,12 @@ export default function Landing({ onEnter }: { onEnter: (name: string, role?: Ro
                   <div className="mt-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-[#173F3A]/55">Rewilding Minds</div>
                 </div>
               </div>
+              <div className="auth-kicker mt-8">
+                <ShieldCheck size={15} aria-hidden="true" />
+                Private workspace sign-in
+              </div>
               <div className="mt-12">
-                <h1 className="text-3xl font-extrabold tracking-tight text-[#172A2A] sm:text-4xl">{mode === 'signup' ? 'Create your account' : mode === 'login' ? 'Welcome back!' : mode === 'forgot' ? 'Reset your password' : 'Set a new password'}</h1>
+                <h1 className="auth-title">{mode === 'signup' ? 'Create your account' : mode === 'login' ? 'Welcome back!' : mode === 'forgot' ? 'Reset your password' : 'Set a new password'}</h1>
                 <p className="mt-2 text-sm text-slate-500">
                   {mode === 'signup' ? 'Join your organization in one connected workspace.'
                     : mode === 'login' ? 'Please log in to your account.'
@@ -238,13 +242,13 @@ export default function Landing({ onEnter }: { onEnter: (name: string, role?: Ro
                 <form onSubmit={submit} className="mt-8">
                   {mode === 'signup' && (
                     <label className="block">
-                      <span className="mb-1.5 block text-xs font-bold text-slate-600">Full name</span>
+                      <span className="auth-field-label">Full name</span>
                       <input className={field} value={name} onChange={(e) => setName(e.target.value)} placeholder="Juan dela Cruz" autoComplete="name" />
                     </label>
                   )}
                   {mode !== 'reset' && (
                     <label className="mt-4 block">
-                      <span className="mb-1.5 block text-xs font-bold text-slate-600">Work email</span>
+                      <span className="auth-field-label">Work email</span>
                       <input className={field} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@rewildingminds.ph" autoComplete="email" />
                     </label>
                   )}
@@ -255,16 +259,16 @@ export default function Landing({ onEnter }: { onEnter: (name: string, role?: Ro
                   )}
                   {mode !== 'forgot' && (
                     <label className="mt-4 block">
-                      <span className="mb-1.5 block text-xs font-bold text-slate-600">{mode === 'reset' ? 'New password' : 'Password'}</span>
+                      <span className="auth-field-label">{mode === 'reset' ? 'New password' : 'Password'}</span>
                       <span className="relative block">
                         <input className={field + ' pr-10'} type={show ? 'text' : 'password'} value={pass} onChange={(e) => setPass(e.target.value)} placeholder="••••••••" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
-                        <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 transition hover:text-slate-600">{show ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                        <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'} className="auth-password-toggle absolute right-2 top-1/2 -translate-y-1/2 p-1">{show ? <EyeOff size={15} /> : <Eye size={15} />}</button>
                       </span>
                     </label>
                   )}
-                  {err && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-[#B8003F]">{err}</p>}
+                  {err && <p role="alert" className="auth-error mt-3">{err}</p>}
                   {notice && <p role="status" className="mt-3 flex items-start gap-2 rounded-lg bg-[#16A34A]/10 px-3 py-2 text-xs font-semibold text-[#166534]"><MailCheck size={14} className="mt-0.5 shrink-0 text-[#16A34A]" />{notice}</p>}
-                  <button type="submit" disabled={busy} className="mt-6 w-full rounded-xl py-3 text-sm font-extrabold text-white shadow transition hover:-translate-y-0.5 hover:brightness-110 disabled:translate-y-0 disabled:opacity-50" style={{ background: grad }}>{busy ? 'Please wait…' : mode === 'signup' ? 'Create account' : mode === 'login' ? 'Log in' : mode === 'forgot' ? 'Send reset link' : 'Save new password'}</button>
+                  <button type="submit" disabled={busy} className="auth-submit mt-6 w-full rounded-xl py-3 text-sm font-extrabold text-white disabled:translate-y-0 disabled:opacity-50" style={{ background: grad }}>{busy ? 'Please wait…' : mode === 'signup' ? 'Create account' : mode === 'login' ? 'Log in' : mode === 'forgot' ? 'Send reset link' : 'Save new password'}</button>
                   {mode === 'forgot' && <button type="button" onClick={() => go('login')} className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-slate-200 py-2.5 text-sm font-bold text-slate-600 transition hover:bg-slate-50"><ArrowLeft size={14} /> Back to log in</button>}
                   {supabase && (mode === 'login' || mode === 'signup') && <p className="mt-5 text-center text-xs text-slate-500">{mode === 'signup' ? 'Already have an account? ' : 'New to DINIG? '}<button type="button" onClick={() => go(mode === 'signup' ? 'login' : 'signup')} className="font-bold text-[#B8003F] transition hover:underline">{mode === 'signup' ? 'Log in' : 'Create account'}</button></p>}
                   {mode !== 'reset' && privacyLine}
@@ -287,12 +291,14 @@ export default function Landing({ onEnter }: { onEnter: (name: string, role?: Ro
               )}
             </div>
           </section>
-          <aside className="relative hidden min-h-[620px] overflow-hidden lg:block" style={{ backgroundImage: "linear-gradient(150deg, rgba(6,49,38,0.06), rgba(5,49,39,0.22)), url('/uploads/cropped-Untitled-design-1.jpg')", backgroundPosition: 'center', backgroundSize: 'cover' }} aria-label="Rewilding Minds nature artwork">
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#073C30]/80 via-[#073C30]/20 to-transparent p-8 pt-32 text-white">
-              <p className="text-xs font-bold uppercase tracking-[0.2em] text-white/75">Rewilding Minds</p>
-              <p className="mt-2 max-w-xs text-2xl font-semibold leading-tight">A place where every voice is heard.</p>
+          <aside className="auth-visual relative hidden min-h-[620px] overflow-hidden lg:block" style={{ backgroundImage: "linear-gradient(150deg, rgba(43,0,14,0.10), rgba(43,0,14,0.26)), url('/uploads/cropped-Untitled-design-1.jpg')", backgroundPosition: 'center', backgroundSize: 'cover' }} aria-label="Rewilding Minds nature artwork">
+            <div className="auth-visual-tag"><ShieldCheck size={15} aria-hidden="true" /> Your voice matters here</div>
+            <div className="auth-visual-content">
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-white/80">Rewilding Minds</p>
+              <p className="mt-3 max-w-sm text-3xl font-semibold leading-tight">A place where every voice is heard.</p>
+              <p className="mt-3 max-w-sm text-sm leading-relaxed text-white/85">Share ideas, follow responses, and find the support that fits your role.</p>
             </div>
-            <div className="absolute bottom-7 right-7 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#176256] shadow-lg" aria-hidden="true"><ArrowRight size={18} /></div>
+            <div className="auth-visual-mark" aria-hidden="true"><ArrowRight size={18} /></div>
           </aside>
         </div>
       </main>

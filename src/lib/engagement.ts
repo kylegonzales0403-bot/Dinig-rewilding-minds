@@ -8,6 +8,43 @@ import type { Goal } from '@/components/WeeklyGoals';
 export const OVERDUE_DAYS = 3;
 export const RESPONSE_TARGET_H = 48;  // HR should reply within this many hours
 
+export type Part = { key: string; label: string; weight: number; pct: number | null };
+
+export function engagementIndex(input: {
+  goalsDone: number;
+  goalsTotal: number;
+  lakadDone: number;
+  lakadTotal: number;
+  replied: number;
+  inboxTotal: number;
+  pulsePct?: number;
+}) {
+  const signals = [
+    { key: 'goals', label: 'Plan & Done completion', weight: 0.35, n: input.goalsDone, total: input.goalsTotal },
+    { key: 'lakad', label: 'Lakad-Usap completion', weight: 0.25, n: input.lakadDone, total: input.lakadTotal },
+    { key: 'inbox', label: 'Feedback answered', weight: 0.25, n: input.replied, total: input.inboxTotal },
+    { key: 'pulse', label: 'Weekly pulse participation', weight: 0.15, n: input.pulsePct ?? 0, total: input.pulsePct == null ? 0 : 100 },
+  ];
+  const available = signals.filter((signal) =>
+    Number.isFinite(signal.n) && Number.isFinite(signal.total) && signal.total > 0,
+  );
+  const totalWeight = available.reduce((sum, signal) => sum + signal.weight, 0);
+  const score = totalWeight
+    ? Math.round((available.reduce((sum, signal) => (
+      sum + (Math.max(0, Math.min(signal.n, signal.total)) / signal.total) * signal.weight
+    ), 0) / totalWeight) * 100)
+    : 0;
+  const parts: Part[] = signals.map((signal) => ({
+    key: signal.key,
+    label: signal.label,
+    weight: signal.weight,
+    pct: signal.total > 0 && Number.isFinite(signal.n) && Number.isFinite(signal.total)
+      ? Math.round((Math.max(0, Math.min(signal.n, signal.total)) / signal.total) * 100)
+      : null,
+  }));
+  return { score, parts, hasData: available.length > 0 };
+}
+
 export type FItem = { id: string; content: string; category: string; created_at: string; status: string };
 export type FReply = { id?: string; feedback_id: string; content: string; created_at: string };
 const ago = (d: number) => new Date(Date.now() - d * 864e5).toISOString();
@@ -158,6 +195,8 @@ export function useEngagement(role: Role) {
     ...fb,
     inv: inv.rows,
     goals: goals.rows,
+    feedbackLoading: fb.loading,
+    feedbackError: fb.error,
     sourceModes: {
       feedback: fb.live ? 'cloud' as const : 'device' as const,
       replies: fb.live ? 'cloud' as const : 'device' as const,
